@@ -1,0 +1,27 @@
+pkg org.wmloader.examples.helloblock
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Точка входа мода: `on load declare` вызывается ядром после dlopen и проверки
+// `.wmMeta`, `on unload withdraw` — перед dlclose.
+//
+// Сам мост контента живёт на стороне Java (`net.wmloader.registry.RegistryBridge`):
+// объекты `Block`/`Item` создаются отражением по классам игры, потому что java/**
+// не зависит от jar Minecraft на этапе компиляции. Мод-пример объявляет, что
+// именно регистрируется, и пишет это в лог ядра.
+mod HelloBlock 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.examples.helloblock/HelloContent as content
+
+    on load declare
+    on unload withdraw
+
+    fun declare() -> void !io {
+        note("hello-block: объявляю блок {content.blockId} и предмет {content.itemId}")
+        note("hello-block: в реестры их кладёт {content.provider} из contentProviders")
+    }
+
+    fun withdraw() -> void !io {
+        note("hello-block: выгружен, объявление {content.blockId} снято")
+    }
+}

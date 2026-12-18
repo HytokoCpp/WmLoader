@@ -1,0 +1,35 @@
+pkg org.wmloader.examples.ticklogic
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Логика примера целиком: состояние (сколько тиков и миллисекунд накоплено),
+// порог (бюджет окна и порог «долгого» тика) и запись в лог.
+//
+// Пороги — литералы в коде, а не `val`-поля: экземпляр обработчика выделяет само
+// ядро (по раскладке события из .wmMeta), конструктор события при этом не
+// вызывается, поэтому инициализаторы полей остались бы нулями. Состояние в
+// `atomic var` от этого не страдает — ему нужен ровно ноль.
+event TickObserver on TickPayload @prio(0) {
+    atomic var ticks: u32 = 0
+    atomic var spentMs: u32 = 0
+    atomic var windows: u32 = 0
+    atomic var lates: u32 = 0
+
+    fun handle(e: TickPayload) -> void !io {
+        ticks = ticks + 1
+        spentMs = spentMs + e.dtMs
+
+        if e.dtMs > 50u32 {
+            lates = lates + 1
+            note("tick-logic: долгий тик #{ticks}: {e.dtMs} мс, всего долгих {lates}")
+        }
+
+        if spentMs < 1000u32 {
+            return
+        }
+        spentMs = spentMs - 1000u32
+        windows = windows + 1
+        note("tick-logic: окно {windows} закрыто: {ticks} тиков, остаток {spentMs} мс")
+    }
+}

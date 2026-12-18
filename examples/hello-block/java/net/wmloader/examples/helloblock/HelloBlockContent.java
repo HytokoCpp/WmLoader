@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+package net.wmloader.examples.helloblock;
+
+import net.wmloader.registry.RegistryBridge;
+
+/**
+ * Контент примера hello-block: один блок и один предмет.
+ *
+ * <p>Регистрация живёт на стороне Java: {@code Block}/{@code Item} создаются отражением по
+ * классам игры, потому что {@code java/**} не зависит от jar Minecraft на этапе компиляции.
+ * Идентификаторы совпадают с {@code HelloContent.wmClass} мода ({@code examples/hello-block/mod}):
+ * мод пишет их в лог, а в реестры их кладёт этот класс.
+ *
+ * <p>Класс включается в конфиг загрузчика:
+ *
+ * <pre>
+ * "contentProviders": ["net.wmloader.examples.helloblock.HelloBlockContent"]
+ * </pre>
+ */
+public final class HelloBlockContent implements RegistryBridge.ModContent {
+
+    public static final String BLOCK_ID = "wmhello:glow_cube";
+    public static final String ITEM_ID = "wmhello:glow_dust";
+
+    @Override
+    public void declare(RegistryBridge.Registrar registrar) {
+        registrar.registerBlock(BLOCK_ID, block(BLOCK_ID));
+        registrar.registerItem(ITEM_ID, item(ITEM_ID));
+    }
+
+    /** Block с ресурс-ключом {@code id}: Properties.of() → setId(key) → new Block(properties). */
+    private static Object block(String id) {
+        try {
+            Class<?> identifierClass = Class.forName("net.minecraft.resources.Identifier");
+            Class<?> keyClass = Class.forName("net.minecraft.resources.ResourceKey");
+            Class<?> propertiesClass =
+                    Class.forName("net.minecraft.world.level.block.state.BlockBehaviour$Properties");
+            Object registryKey =
+                    Class.forName("net.minecraft.core.registries.Registries").getField("BLOCK").get(null);
+
+            Object identifier = identifierClass.getMethod("parse", String.class).invoke(null, id);
+            Object key = keyClass.getMethod("create", keyClass, identifierClass)
+                    .invoke(null, registryKey, identifier);
+            Object properties = propertiesClass.getMethod("of").invoke(null);
+            propertiesClass.getMethod("setId", keyClass).invoke(properties, key);
+            return Class.forName("net.minecraft.world.level.block.Block")
+                    .getConstructor(propertiesClass)
+                    .newInstance(properties);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("блок " + id + " не создан", error);
+        }
+    }
+
+    /** Item с ресурс-ключом {@code id}: Properties() → setId(key) → new Item(properties). */
+    private static Object item(String id) {
+        try {
+            Class<?> identifierClass = Class.forName("net.minecraft.resources.Identifier");
+            Class<?> keyClass = Class.forName("net.minecraft.resources.ResourceKey");
+            Class<?> propertiesClass = Class.forName("net.minecraft.world.item.Item$Properties");
+            Object registryKey =
+                    Class.forName("net.minecraft.core.registries.Registries").getField("ITEM").get(null);
+
+            Object identifier = identifierClass.getMethod("parse", String.class).invoke(null, id);
+            Object key = keyClass.getMethod("create", keyClass, identifierClass)
+                    .invoke(null, registryKey, identifier);
+            Object properties = propertiesClass.getConstructor().newInstance();
+            propertiesClass.getMethod("setId", keyClass).invoke(properties, key);
+            return Class.forName("net.minecraft.world.item.Item")
+                    .getConstructor(propertiesClass)
+                    .newInstance(properties);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("предмет " + id + " не создан", error);
+        }
+    }
+}

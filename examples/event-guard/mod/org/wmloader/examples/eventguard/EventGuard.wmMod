@@ -1,0 +1,22 @@
+pkg org.wmloader.examples.eventguard
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Мод, который меняет поведение игры: страж атак отменяет урон выше порога.
+// Обработчики лежат в двух событиях (.wmEvent) и привязываются к номеру события
+// ядром по полю `on` из .wmMeta — из кода мода регистрировать ничего не нужно.
+mod EventGuard 1.0.0 @game(minecraft, 26.3) @side(both) {
+    on load arm
+    on unload disarm
+
+    fun arm() -> void !io {
+        note("event-guard: страж включён, атаки с уроном от 5.0 отменяются (@prio 100, @cancel)")
+    }
+
+    fun disarm() -> void !io {
+        note("event-guard: страж выключен")
+    }
+}

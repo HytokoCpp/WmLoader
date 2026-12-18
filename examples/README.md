@@ -1,101 +1,47 @@
 <!-- SPDX-FileCopyrightText: 2026 Hytoko_cpp
      SPDX-License-Identifier: PolyForm-Strict-1.0.0 -->
 
-# Пример мода WmLoader
+# Примеры модов WmLoader
 
-Мод-пример на WrkMine: обработчик тика, состояние с порогом и запись в лог, плюс блок и предмет,
-которые объявляет Java-провайдер контента. Всё, что здесь лежит, — настоящий код, который
-собирается текущим `wrkmine` и линкуется в `libWmExample.dylib`.
+Здесь лежат моды, которые собираются текущим `wrkmine` (WrkMine 1.1.0, мета WMTA/3) и
+**грузятся настоящим нативным ядром** — не макеты для документации. Каждый пример можно
+проверить одной командой на этой машине.
 
-**Статус.** Мод собирается и **грузится настоящим ядром**: `wml_load_all` находит каталог мода,
-сверяет `abi_hash`/`binary_hash`, делает `dlopen`, вызывает `wm_init` — в логе видно сообщение
-самого мода «wmexample: загружен…», затем `wm_unload`. Это проверяется тестом
-`integration.example` (собирает пример, кладёт в `mods/wmexample/`, грузит и выгружает ядром).
-Что пока не проверено на живой игре: вызов обработчика из тика и появление блока/предмета
-в мире — это M2/M3 (профиль запуска и мост контента).
+| Пример | Что показывает | Проверка |
+|---|---|---|
+| `mod/` + `java/` | сквозной пример загрузчика: тик, состояние, блок и предмет через мост контента | `ctest -R integration.example` |
+| [`hello-block/`](hello-block/README.md) | блок и предмет через мост контента, лог объявления | `./examples/hello-block/selftest.sh` |
+| [`tick-logic/`](tick-logic/README.md) | логика: состояние, два порога, реакция на тик | `./examples/tick-logic/selftest.sh` |
+| [`event-guard/`](event-guard/README.md) | приоритет, `@cancel`, изменение поведения | `./examples/event-guard/selftest.sh` |
 
-## Что внутри
+## Как устроена проверка
 
-```
-examples/mod/org/wmloader/examples/
-  WmExample.wmMod        mod WmExample: on load activate / on unload deactivate, mount состояния и события
-  ExampleState.wmClass   состояние: счётчик тиков, порог heartbeat, методы touch/due/reset
-  TickEvent.wmData       полезная нагрузка тика (dt, tick) — структура, которую ядро копирует в мод
-  ExampleTick.wmEvent    обработчик события on TickEvent @prio(0), пишет в лог каждый сотый тик
-examples/java/net/wmloader/examples/
-  ExampleContent.java    регистрация блока wmexample:glow_cube и предмета wmexample:glow_dust
-examples/wmloader.json.example
-```
+`selftest.sh` каждого примера самодостаточен и делает одно и то же:
 
-Почему контент на стороне Java: объекты `Block`/`Item` создаются отражением, потому что
-`java/**` не зависит от jar игры на этапе компиляции (иначе «новая версия = новый JSON-профиль»
-превращается в «новая версия = пересборка загрузчика»). Логика мода — события и состояние —
-живёт в WrkMine-моде.
+1. находит компилятор WrkMine (`WRKMINE_BIN`, иначе `~/Documents/WrkMine/build/wrkmine`);
+2. собирает нативное ядро в `$TMPDIR/wmlo-examples-core` (один раз, дальше — досборка);
+3. собирает мод: `wrkmine build <пример>/mod --out …`;
+4. кладёт `lib<Mod>.dylib` + `<Mod>.wmMeta` в тестовый `mods/<имя>/`;
+5. грузит каталог ядром (`wml_load_all` с `WML_LOAD_BUILD|WML_LOAD_VERIFY`) через
+   `examples/harness/wmlo_example_host.cpp`, при необходимости привязывая тип события к
+   номеру (`wml_bind_event2`) и отдавая записи через кольцо;
+6. сверяет вывод (`ok`/`FAIL`) и выгружает мод (`wml_unload_all`). Код 0 — всё сошлось.
 
-## Собрать
-
-Нужен установленный компилятор WrkMine (в репозиторий он не входит — см. `README.md` корня).
+Хост-харнесс — не игра и не профиль запуска: он нужен ровно для того, чтобы пример
+доказал, что сборка, мета, привязка обработчика и вызов работают. Общая часть скриптов —
+`harness/selftest-common.sh`; переопределяются `WRKMINE_BIN`, `WRKMINE_STDLIB`,
+`WMLOADER_CORE_BUILD`, `WMLOADER_WORK`.
 
 ```bash
-# из корня репозитория
-WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build examples/mod --out build/example
-# → build/example/libWmExample.dylib, build/example/WmExample.wmMeta
+./examples/hello-block/selftest.sh
+./examples/tick-logic/selftest.sh
+./examples/event-guard/selftest.sh
 ```
 
-Проверить, что получилось (ничего не запуская):
+## Чего в примерах нет
 
-```bash
-wrkmine meta --dump build/example/WmExample.wmMeta     # событие, обработчик, типы
-nm -gU build/example/libWmExample.dylib | grep 'wm\$'  # экспорты мода
-```
-
-Проверено на машине: сборка проходит (`WrkMine 1.1.0`, WMTA/3), в мете — мод `WmExample`,
-событие `ExampleTick` с `handler=wm$org.wmloader.examples$ExampleTick$handle`, структура
-`TickEvent` (8 байт) и класс `ExampleState`.
-
-## Положить в загрузчик
-
-```bash
-mkdir -p <игра>/wmloader/mods
-cp build/example/libWmExample.dylib build/example/WmExample.wmMeta <игра>/wmloader/mods/
-```
-
-Мод подхватывается сканом `modsDir` (по умолчанию `mods` рядом с `wmloader.home`): для
-исходников — сборка через `wrkmine build`, для готовых `.dylib` + `.wmMeta` — только проверка
-`abi_hash`/`binary_hash` и `dlopen`.
-
-Контент включается в конфиге загрузчика (`wmloader.json` рядом с `wmloader.home`):
-
-```json
-{
-  "profile": "minecraft-26.3",
-  "modsDir": "mods",
-  "contentProviders": ["net.wmloader.examples.ExampleContent"]
-}
-```
-
-Файл `ExampleContent.java` компилируется против нашего jar:
-
-```bash
-ASM_DIR=$PWD/third_party/asm bash java/build.sh
-javac --release 25 -cp java/out/main -d build/example-classes examples/java/net/wmloader/examples/ExampleContent.java
-```
-
-## Поставить профиль запуска
-
-Профиль (стандартный лаунчер и Prism) — задача `tools/wmprofile` (M2). Когда он готов:
-
-```bash
-wmprofile generate --version 26.3 --loader-jar java/wmloader.jar --out build/profile --target both
-wmprofile check build/profile/versions/wmloader-26.3/wmloader-26.3.json --strict
-```
-
-## Что проверено, а что нет
-
-| Шаг | Статус |
-|---|---|
-| сборка `wrkmine build` | проверено на этой машине |
-| `.wmMeta` с событием и обработчиком | проверено (`wrkmine meta --dump`) |
-| `dlopen` + `wm_init`/`wm_unload` | проверено: `ctest -R integration.example` → «пример загружен и выгружен: 1 мод(ов)» |
-| вызов `ExampleTick$handle` из тика игры | после M2 (нужен профиль и живой клиент) |
-| появление `wmexample:glow_cube` / `glow_dust` в мире | после M2 (мост контента) |
+- Моста «мод → Java»: мод не может позвать регистрацию контента, только объявить;
+  в реестры контент кладёт Java-провайдер из `contentProviders`.
+- Живого клиента: вызов обработчика из тика игры и отмена настоящей атаки проверяются
+  в M2/M3, когда появится профиль запуска. В README каждого примера это написано
+  отдельной строкой таблицы «Статус».

@@ -1,0 +1,22 @@
+pkg org.wmloader.examples.ticklogic
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Мод с логикой: подписан на тик игры, копит состояние и пишет в лог, когда
+// израсходован бюджет окна или тик оказался дольше порога.
+// `mount ... as tick` — тот же экземпляр, что ядро держит для обработчика.
+mod TickLogic 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.examples.ticklogic/TickObserver as tick
+
+    on load start
+    on unload stop
+
+    fun start() -> void !io {
+        note("tick-logic: подписан на тик, окно 1000 мс, порог долгого тика 50 мс")
+    }
+
+    fun stop() -> void !io {
+        note("tick-logic: остановлен")
+    }
+}

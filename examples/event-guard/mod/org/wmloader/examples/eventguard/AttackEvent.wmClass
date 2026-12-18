@@ -1,0 +1,17 @@
+pkg org.wmloader.examples.eventguard
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Событие атаки: то, что ядро передаёт обработчикам.
+//
+// Это класс, а не struct, сознательно: агрегат-структура пересекает границу
+// копией (payload целиком), а `@cancel` работает только тогда, когда ядро
+// создаёт экземпляр по раскладке типа и после обхода цепочки читает из него
+// поле `cancelled`. У класса есть `instanceSize` в .wmMeta — именно по нему
+// ядро и выделяет экземпляр.
+class AttackEvent {
+    pub var attacker: i64 = 0
+    pub var damage: f32 = 0.0
+    pub var cancelled: i32 = 0
+}

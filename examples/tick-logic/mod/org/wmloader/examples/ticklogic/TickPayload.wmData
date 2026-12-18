@@ -1,0 +1,14 @@
+pkg org.wmloader.examples.ticklogic
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Полезная нагрузка тика: сколько миллисекунд занял кадр и какой это тик по
+// счёту. Миллисекунды целые — так состояние мода остаётся целочисленным
+// (атомарные поля компилятор разрешает только u32/u64/i32/i64/f64).
+// Мод видит копию структуры, поэтому менять её бессмысленно: состояние
+// живёт в самом обработчике (`atomic var` в `.wmEvent`).
+struct TickPayload {
+    pub dtMs: u32 = 0
+    pub tick: u32 = 0
+}

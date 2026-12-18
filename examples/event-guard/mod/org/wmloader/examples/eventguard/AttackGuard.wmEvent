@@ -1,0 +1,25 @@
+pkg org.wmloader.examples.eventguard
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Страж: высокий приоритет и `@cancel`. Урон ниже порога пропускается дальше по
+// цепочке, урон от порога и выше отменяется — после этого ядро останавливает
+// обход, и обработчик с меньшим prio (наблюдатель ниже) уже не вызывается.
+event AttackGuard on AttackEvent @prio(100) @cancel {
+    atomic var blocked: u32 = 0
+    atomic var passed: u32 = 0
+
+    fun handle(e: AttackEvent) -> void !io {
+        if e.damage < 5.0 {
+            passed = passed + 1
+            note("event-guard: атака {e.attacker} на {e.damage} пропущена, всего пропущено {passed}")
+            return
+        }
+        blocked = blocked + 1
+        e.cancelled = 1
+        note("event-guard: атака {e.attacker} на {e.damage} отменена порогом 5.0, всего отменено {blocked}")
+    }
+}
