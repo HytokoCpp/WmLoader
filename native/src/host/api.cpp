@@ -1,15 +1,12 @@
 // Реализация C-API (include/wmloader/wml_api.h).
 #include "wmloader/wml_api.h"
 
-#include <algorithm>
 #include <ctime>
 #include <cstring>
 #include <vector>
 
 #include "event/bus.h"
 #include "meta/wmta2.h"
-#include "abi/layout.h"
-#include "mod/deps.h"
 #include "mod/loader.h"
 #include "ring/ring.h"
 #include "wml_internal.h"
@@ -137,44 +134,10 @@ int32_t processOneRecord(std::uint32_t kind, const std::uint8_t* payload, std::u
                 wml::log(wml::LogLevel::Warn, "битая запись EVENT");
                 return WML_ERR_INVALID;
             }
-            const std::uint8_t* payloadBytes = payload + reader.used;
             std::int32_t cancelled = 0;
-            std::int32_t handled = 0;
-            // Если мод объявил тип значения события, ядро создаёт экземпляр по
-            // раскладке из .wmMeta, копирует payload и читает поле `cancelled`.
-            const std::string* typeFqn = wml::eventTypeFqn(static_cast<std::int32_t>(eventId));
-            const wml::MetaType* type =
-                typeFqn == nullptr ? nullptr : wml::findTypeAnywhere(*typeFqn);
-            if (type != nullptr && type->instanceSize != 0) {
-                std::vector<std::uint8_t> instance(type->instanceSize, 0);
-                std::memcpy(instance.data(), payloadBytes,
-                            std::min<std::size_t>(bytes, instance.size()));
-                // Смещение поля cancelled и признак @cancel — из метаданных события.
-                std::int64_t cancelOffset = -1;
-                bool stopOnCancel = false;
-                for (const wml::MetaField& field : type->fields) {
-                    if (field.name == "cancelled" && field.size == 4) cancelOffset = field.offset;
-                }
-                for (const auto& mod : wml::registry().mods) {
-                    for (const wml::MetaEvent& event : mod->meta.events) {
-                        if (event.handler.empty()) continue;
-                        if (event.fqn != *typeFqn) continue;
-                        if (event.cancel) stopOnCancel = true;
-                    }
-                }
-                handled = wml::dispatch(static_cast<std::int32_t>(eventId), instance.data(),
-                                        &cancelled, cancelOffset, stopOnCancel);
-                for (const wml::MetaField& field : type->fields) {
-                    if (field.name != "cancelled" || field.size != 4) continue;
-                    std::int32_t value = 0;
-                    std::memcpy(&value, instance.data() + field.offset, 4);
-                    if (value != 0) cancelled = 1;
-                }
-            } else {
-                // Тип не объявлен: отдаём обработчикам сырой payload как есть.
-                handled = wml::dispatch(static_cast<std::int32_t>(eventId),
-                                        const_cast<std::uint8_t*>(payloadBytes), &cancelled);
-            }
+            std::int32_t handled = wml::dispatch(static_cast<std::int32_t>(eventId),
+                                                 const_cast<std::uint8_t*>(payload) + reader.used,
+                                                 &cancelled);
             std::uint8_t result[16];
             wml::PayloadWriter writer{result, sizeof result, 0, false};
             writer.u32(eventId);
@@ -420,200 +383,6 @@ int32_t wml_unload_all(void) { return wml::unloadAll(); }
 int32_t wml_call(const char* symbol, const char* signature, const int64_t* args, int32_t argc,
                  int64_t* out_value, void* out_buffer, int64_t out_capacity) {
     return wml::callExport(symbol, signature, args, argc, out_value, 1, out_buffer, out_capacity);
-}
-
-int32_t wml_call2(const char* symbol, const char* signature, const int64_t* args, int32_t argc,
-                  int64_t* out_words, int32_t out_word_count, void* out_buffer,
-                  int64_t out_capacity) {
-    if (out_words == nullptr || out_word_count < 1) return WML_ERR_INVALID;
-    if (out_word_count > 2) out_word_count = 2;
-    return wml::callExport(symbol, signature, args, argc, out_words, out_word_count, out_buffer,
-                           out_capacity);
-}
-
-int32_t wml_layout_of(int32_t mod_index, const char* type_text, wml_value_layout* out) {
-    if (type_text == nullptr || out == nullptr) return WML_ERR_INVALID;
-    wml::Registry& reg = wml::registry();
-    if (mod_index < 0 || static_cast<std::size_t>(mod_index) >= reg.mods.size()) {
-        return WML_ERR_INVALID;
-    }
-    const wml::ModEntry& mod = *reg.mods[static_cast<std::size_t>(mod_index)];
-    wml::ValueLayout layout;
-    std::string error;
-    if (!wml::layoutOf(mod.meta, type_text, layout, error)) {
-        return wml::fail(WML_ERR_UNSUPPORTED, error);
-    }
-    std::memset(out, 0, sizeof *out);
-    out->known = layout.known ? 1 : 0;
-    out->is_pointer = layout.isPointer ? 1 : 0;
-    out->is_tagged = layout.isTagged ? 1 : 0;
-    out->is_aggregate = layout.isAggregate ? 1 : 0;
-    out->size = static_cast<int64_t>(layout.size);
-    out->align = static_cast<int64_t>(layout.align);
-    out->tag_offset = static_cast<int64_t>(layout.tagOffset);
-    out->ok_offset = static_cast<int64_t>(layout.okOffset);
-    out->fail_offset = static_cast<int64_t>(layout.failOffset);
-    return WML_OK;
-}
-
-int32_t wml_poll(int32_t* out_kind, void* out_payload, int32_t capacity, int32_t* out_len,
-                 int64_t* out_seq) {
-    wml::Ring& ring = wml::Ring::instance();
-    if (!ring.alive()) return WML_ERR_NO_RING;
-    std::uint32_t kind = 0;
-    std::uint32_t len = 0;
-    std::uint64_t seq = 0;
-    const std::uint8_t* payload = nullptr;
-    // Для N2J потребитель — вызывающий; Ring::nextInbound читает J2N, поэтому для
-    // обратного кольца используем отдельный путь через layout.
-    std::int64_t layout[14] = {0};
-    ring.layout(layout, 14);
-    std::uint8_t* block = const_cast<std::uint8_t*>(ring.base());
-    const std::uint32_t cap = static_cast<std::uint32_t>(layout[5]);
-    const std::uint32_t dataOff = static_cast<std::uint32_t>(layout[7]);
-    std::uint64_t head = 0;
-    std::uint64_t tail = 0;
-    std::memcpy(&head, block + layout[0] + 64, 8);   // head N2J = dataOff-192+0x40
-    std::memcpy(&tail, block + layout[0] + 128, 8);  // tail N2J
-    (void)head;
-    (void)tail;
-    // head/tail обратного кольца лежат в его заголовке: dataOff - 0xC0 + смещение.
-    std::uint8_t* hdr = block + dataOff - 0xC0;
-    std::uint64_t n2jHead = 0;
-    std::uint64_t n2jTail = 0;
-    std::memcpy(&n2jHead, hdr + 0x40, 8);
-    std::memcpy(&n2jTail, hdr + 0x80, 8);
-    if (n2jHead == n2jTail) return WML_ERR_STATE;
-    std::uint32_t offset = static_cast<std::uint32_t>(n2jTail & (cap - 1));
-    std::uint32_t bytes = 0;
-    std::memcpy(&bytes, block + dataOff + offset, 4);
-    std::uint32_t kindFlags = 0;
-    std::memcpy(&kindFlags, block + dataOff + offset + 4, 4);
-    std::uint16_t rawKind = static_cast<std::uint16_t>(kindFlags & 0xFFFF);
-    if (rawKind == WML_KIND_PAD) {
-        std::uint64_t gap = bytes != 0 ? bytes : (cap - offset);
-        std::uint64_t next = n2jTail + gap;
-        __atomic_store_n(reinterpret_cast<std::uint64_t*>(hdr + 0x80), next, __ATOMIC_RELEASE);
-        return WML_ERR_STATE;
-    }
-    kind = rawKind;
-    std::memcpy(&seq, block + dataOff + offset + 8, 8);
-    payload = block + dataOff + offset + 16;
-    len = bytes >= 16 ? bytes - 16 : 0;
-    if (out_kind != nullptr) out_kind[0] = static_cast<int32_t>(kind);
-    if (out_seq != nullptr) out_seq[0] = static_cast<int64_t>(seq);
-    if (out_len != nullptr) out_len[0] = static_cast<int32_t>(len);
-    if (out_payload != nullptr && capacity > 0) {
-        std::int32_t copy = static_cast<std::int32_t>(len);
-        if (copy > capacity) copy = capacity;
-        std::memcpy(out_payload, payload, static_cast<std::size_t>(copy));
-    }
-    std::uint64_t next = n2jTail + bytes;
-    __atomic_store_n(reinterpret_cast<std::uint64_t*>(hdr + 0x80), next, __ATOMIC_RELEASE);
-    return WML_OK;
-}
-
-int32_t wml_dep_count(void) {
-    return static_cast<int32_t>(wml::registry().deps.size());
-}
-
-int32_t wml_dep_get(int32_t index, wml_dep_info* out) {
-    if (out == nullptr) return WML_ERR_INVALID;
-    wml::Registry& reg = wml::registry();
-    if (index < 0 || static_cast<std::size_t>(index) >= reg.deps.size()) return WML_ERR_INVALID;
-    const wml::DepEntry& dep = reg.deps[static_cast<std::size_t>(index)];
-    std::memset(out, 0, sizeof *out);
-    out->index = index;
-    out->ok = dep.ok ? 1 : 0;
-    out->version_pinned = dep.pinned ? 1 : 0;
-    out->library_loaded = dep.libraryLoaded ? 1 : 0;
-    std::snprintf(out->package, sizeof out->package, "%s", dep.package.c_str());
-    std::snprintf(out->range, sizeof out->range, "%s", dep.range.c_str());
-    std::snprintf(out->resolved_version, sizeof out->resolved_version, "%s",
-                  dep.resolvedVersion.c_str());
-    std::string expected = wml::hex(dep.expectedAbi);
-    std::string actual = wml::hex(dep.actualAbi);
-    std::snprintf(out->abi_hash, sizeof out->abi_hash, "%s", expected.c_str());
-    std::snprintf(out->actual_abi_hash, sizeof out->actual_abi_hash, "%s", actual.c_str());
-    std::snprintf(out->library, sizeof out->library, "%s", dep.libraryPath.c_str());
-    std::snprintf(out->reason, sizeof out->reason, "%s", dep.reason.c_str());
-    return WML_OK;
-}
-
-int64_t wml_generation(void) {
-    return static_cast<int64_t>(wml::Ring::instance().generation());
-}
-
-int32_t wml_reload_mod(const char* mod_id) {
-    return wml::reloadMod(mod_id == nullptr ? std::string() : std::string(mod_id));
-}
-
-int32_t wml_subscribe2(int32_t event_id, int32_t prio, const void* fn_ctx_pair) {
-    if (fn_ctx_pair == nullptr) return WML_ERR_INVALID;
-    void* words[2] = {nullptr, nullptr};
-    std::memcpy(words, fn_ctx_pair, sizeof words);
-    return wml::subscribe(event_id, prio, words[0], words[1]);
-}
-
-// ── мостовые обёртки для модов (см. api/org.wmloader.api/Wm.wmLink) ──────
-// Мод вызывает их через `@native`; сигнатуры совпадают с объявлением в .wmLink,
-// поэтому здесь нет out-параметров.
-
-int32_t wml_unsubscribe2(int32_t event_id, const void* fn_ctx_pair) {
-    if (fn_ctx_pair == nullptr) return WML_ERR_INVALID;
-    void* words[2] = {nullptr, nullptr};
-    std::memcpy(words, fn_ctx_pair, sizeof words);
-    return wml::unsubscribe(event_id, words[0], words[1]);
-}
-
-int32_t wml_register_event2(int32_t event_id, const char* type_name, int64_t len) {
-    if (type_name == nullptr || len <= 0) return WML_ERR_INVALID;
-    return wml::registerEventType(event_id, std::string(type_name, static_cast<std::size_t>(len)));
-}
-
-int32_t wml_submit3(int32_t desc_id, int64_t a, int64_t b) {
-    std::int64_t seq = 0;
-    std::int32_t rc = wml_submit(desc_id, a, b, &seq);
-    if (rc != WML_OK) return rc;
-    return static_cast<int32_t>(seq);
-}
-
-void wml_log2(int32_t level, const char* text, int64_t len) {
-    if (text == nullptr || len <= 0) return;
-    wml::log(level >= 2 ? wml::LogLevel::Warn : wml::LogLevel::Info,
-             std::string("мод: ") + std::string(text, static_cast<std::size_t>(len)));
-}
-
-int32_t wml_bind_event(int32_t event_id, const char* event_fqn) {
-    if (event_fqn == nullptr || event_fqn[0] == '\0') return WML_ERR_INVALID;
-    const std::string fqn = event_fqn;
-    for (auto& mod : wml::registry().mods) {
-        if (mod->status != WML_MOD_LOADED) continue;
-        for (const wml::MetaEvent& event : mod->meta.events) {
-            if (event.fqn != fqn || event.handler.empty()) continue;
-            const wml::MetaType* type = wml::findTypeAnywhere(fqn);
-            if (type == nullptr) {
-                return wml::fail(WML_ERR_META, "тип события `" + fqn + "` не найден");
-            }
-            void* instance = nullptr;
-            int32_t rc = wml::ensureSelf(*mod, *type, &instance);
-            if (rc != WML_OK) return rc;
-            void* handler = wml::resolveSymbol(*mod, event.handler);
-            if (handler == nullptr) {
-                return wml::fail(WML_ERR_SYMBOL, "нет символа обработчика `" + event.handler + "`");
-            }
-            rc = wml::registerEventType(event_id, fqn);
-            if (rc != WML_OK) return rc;
-            rc = wml::subscribe(event_id, event.prio, handler, instance);
-            if (rc == WML_ERR_EXISTS) rc = WML_OK;
-            if (rc != WML_OK) return rc;
-            wml::log(wml::LogLevel::Info,
-                     "событие " + fqn + " привязано к номеру " + std::to_string(event_id) +
-                         " (prio " + std::to_string(event.prio) + ", " + event.handler + ")");
-            return WML_OK;
-        }
-    }
-    return wml::fail(WML_ERR_META, "в загруженных модах нет события `" + fqn + "`");
 }
 
 int32_t wml_subscribe(int32_t event_id, int32_t prio, void* fn, void* ctx) {

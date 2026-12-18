@@ -129,7 +129,6 @@ bool layoutOfImpl(const Meta& meta, const std::string& text, ValueLayout& out,
         out = ValueLayout{};
         out.known = true;
         out.isPointer = true;
-        out.isReference = true;
         out.isAggregate = false;
         out.size = 8;
         out.align = 8;
@@ -196,10 +195,8 @@ bool layoutOfImpl(const Meta& meta, const std::string& text, ValueLayout& out,
         if (!layoutOfImpl(meta, inner, base, error, depth + 1)) return false;
         out = ValueLayout{};
         out.known = true;
-        if (base.isReference) {
-            // `class/event/List/Map/channel/ref/handle?` — тот же указатель, null = 0.
+        if (base.isPointer || !base.isAggregate) {
             out.isPointer = true;
-            out.isReference = true;
             out.isAggregate = false;
             out.size = 8;
             out.align = 8;
@@ -224,7 +221,6 @@ bool layoutOfImpl(const Meta& meta, const std::string& text, ValueLayout& out,
     out.known = true;
     if (found->kind == 2 || found->kind == 4 || found->kind == 3) {
         out.isPointer = true;
-        out.isReference = true;
         out.isAggregate = false;
         out.size = 8;
         out.align = 8;

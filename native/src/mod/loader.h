@@ -33,11 +33,8 @@ struct ModEntry {
     std::unordered_map<std::string, bool> selfInit;
 };
 
-struct DepEntry;
-
 struct Registry {
     std::vector<std::unique_ptr<ModEntry>> mods;
-    std::vector<DepEntry> deps;
     std::string modsRoot;
     std::string cacheRoot;
     std::string storeRoot;
@@ -50,8 +47,6 @@ Registry& registry();
 // Полная загрузка набора: скан → сборка → верификация → топосорт → dlopen/wm_init.
 int32_t loadAll(const std::string& modsDir, int32_t flags);
 int32_t unloadAll();
-// Частичная перезагрузка одного мода (generation++, снятие его подписок).
-int32_t reloadMod(const std::string& modId);
 
 // Вызов экспорта мода (см. wml_api.h wml_call).
 int32_t callExport(const char* symbol, const char* signature, const int64_t* args,
@@ -63,8 +58,6 @@ void* resolveSymbol(ModEntry& mod, const std::string& symbol);
 int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out);
 ModEntry* findModByPackage(const std::string& package);
 ModEntry* findModBySymbol(const std::string& symbol);
-// Тип по полному имени: сначала в загруженных модах, затем в разрешённых зависимостях.
-const MetaType* findTypeAnywhere(const std::string& fqn);
 
 // Вызов без self/буфера (wm_init, wm_unload).
 int32_t callPlain(void* fn);

@@ -9,13 +9,8 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
-#include <cstdio>
-#include <string>
-#include <cstdlib>
-#include <vector>
 #include <ctime>
 #include <string>
-#include <cstdlib>
 #include <vector>
 
 #include "wmloader/wml_api.h"
@@ -262,202 +257,11 @@ int cmdDemo(const char* modsDir) {
     return failures == 0 ? 0 : 1;
 }
 
-int cmdDeps(const char* modsDir, bool negative) {
-    int32_t rc = wml_ring_create(0, nullptr, nullptr);
-    if (rc != WML_OK) return reportError("wml_ring_create", rc);
-    if (negative) {
-        // Ломаем библиотеку в store: binary_hash должен не сойтись и отказ должен
-        // содержать оба значения.
-        const char* store = std::getenv("WRKMINE_STORE");
-        if (store == nullptr) {
-            std::printf("нет WRKMINE_STORE\n");
-            return 2;
-        }
-        std::string path = std::string(store) + "/com.wml.dep/1.0.0/libFeedMod.dylib";
-        FILE* file = std::fopen(path.c_str(), "rb");
-        if (file == nullptr) {
-            std::printf("нет библиотеки зависимости: %s\n", path.c_str());
-            return 2;
-        }
-        std::vector<unsigned char> bytes;
-        unsigned char buffer[4096];
-        std::size_t got = 0;
-        while ((got = std::fread(buffer, 1, sizeof buffer, file)) > 0) {
-            bytes.insert(bytes.end(), buffer, buffer + got);
-        }
-        std::fclose(file);
-        if (bytes.size() > 100) bytes[bytes.size() - 8] ^= 0xFF;
-        file = std::fopen(path.c_str(), "wb");
-        std::fwrite(bytes.data(), 1, bytes.size(), file);
-        std::fclose(file);
-    }
-
-    rc = wml_load_all(modsDir, nullptr, WML_LOAD_BUILD | WML_LOAD_VERIFY);
-    std::int32_t depCount = wml_dep_count();
-    std::printf("зависимостей: %d, загрузка rc=%d\n", depCount, rc);
-    bool allOk = true;
-    for (std::int32_t i = 0; i < depCount; ++i) {
-        wml_dep_info info{};
-        if (wml_dep_get(i, &info) != WML_OK) continue;
-        std::printf("  [%d] %s %s ok=%d pinned=%d loaded=%d abi=%s…\n", i, info.package,
-                    info.resolved_version, info.ok, info.version_pinned, info.library_loaded,
-                    std::string(info.abi_hash).substr(0, 12).c_str());
-        if (info.reason[0] != '\0') std::printf("       причина: %s\n", info.reason);
-        if (!info.ok) allOk = false;
-    }
-    if (negative) {
-        check(rc != WML_OK && !allOk, "битая зависимость — отказ загрузки");
-        bool mentioned = false;
-        for (std::int32_t i = 0; i < depCount; ++i) {
-            wml_dep_info info{};
-            if (wml_dep_get(i, &info) == WML_OK && std::strstr(info.reason, "binary_hash") != nullptr) {
-                mentioned = true;
-            }
-        }
-        check(mentioned, "в причине названы ожидаемый и фактический хеш");
-    } else {
-        check(rc == WML_OK && allOk, "зависимость разрешена из store и проверена");
-        check(depCount >= 1, "resolvedRequires разобран");
-    }
-    wml_shutdown();
-    return failures == 0 ? 0 : 1;
-}
-
-int cmdM2(const char* modsDir) {
-    // Возвраты по контракту pointer-only: str (2 регистра), Result и T? (буфер),
-    // u64 (регистр), f64 (FP-регистр).
-    int32_t rc = wml_ring_create(0, nullptr, nullptr);
-    if (rc != WML_OK) return reportError("wml_ring_create", rc);
-    rc = wml_load_all(modsDir, nullptr, WML_LOAD_BUILD | WML_LOAD_VERIFY);
-    check(rc == WML_OK, "retmod загружен");
-    if (rc != WML_OK) {
-        wml_shutdown();
-        return 1;
-    }
-
-    wml_value_layout layout{};
-    rc = wml_layout_of(0, "Result<i32, i32>", &layout);
-    std::printf("Result<i32,i32>: size=%lld align=%lld tag@%lld ok@%lld fail@%lld\n",
-                static_cast<long long>(layout.size), static_cast<long long>(layout.align),
-                static_cast<long long>(layout.tag_offset), static_cast<long long>(layout.ok_offset),
-                static_cast<long long>(layout.fail_offset));
-    check(rc == WML_OK && layout.size == 12 && layout.ok_offset == 4 && layout.fail_offset == 8,
-          "раскладка Result<i32,i32> = {tag, ok@4, fail@8}, 12 байт");
-
-    wml_value_layout optLayout{};
-    rc = wml_layout_of(0, "i32?", &optLayout);
-    std::printf("i32?: size=%lld tag@%lld value@%lld\n", static_cast<long long>(optLayout.size),
-                static_cast<long long>(optLayout.tag_offset),
-                static_cast<long long>(optLayout.ok_offset));
-    check(rc == WML_OK && optLayout.is_tagged == 1 && optLayout.size == 8 &&
-              optLayout.ok_offset == 4,
-          "раскладка i32? — тегированный слот 8 байт, значение @4");
-
-    // str: два машинных слова {ptr, len}.
-    std::int64_t words[2] = {0, 0};
-    rc = wml_call2("wm$com.wml.m2$Ret$hi", "() -> str", nullptr, 0, words, 2, nullptr, 0);
-    std::string text;
-    if (rc == WML_OK && words[0] != 0 && words[1] > 0) {
-        text.assign(reinterpret_cast<const char*>(words[0]), static_cast<std::size_t>(words[1]));
-    }
-    std::printf("hi() = \"%s\" (len %lld)\n", text.c_str(), static_cast<long long>(words[1]));
-    check(rc == WML_OK && text == "privet", "возврат str — {ptr, len} в двух регистрах");
-
-    // Result<i32, i32> через скрытый буфер.
-    struct Tagged { std::uint8_t tag; std::uint8_t pad[3]; std::int32_t ok; std::int32_t fail; };
-    Tagged result{};
-    std::int64_t halfArgs[1] = {10};
-    rc = wml_call("wm$com.wml.m2$Ret$half", "(i32) -> Result<i32, i32>", halfArgs, 1, nullptr,
-                  &result, sizeof result);
-    std::printf("half(10) = tag %d, ok %d\n", result.tag, result.ok);
-    check(rc == WML_OK && result.tag == 1 && result.ok == 5, "Result: ok-ветка через буфер");
-
-    Tagged failed{};
-    std::int64_t negative[1] = {-1};
-    rc = wml_call("wm$com.wml.m2$Ret$half", "(i32) -> Result<i32, i32>", negative, 1, nullptr,
-                  &failed, sizeof failed);
-    std::printf("half(-1) = tag %d, fail %d\n", failed.tag, failed.fail);
-    check(rc == WML_OK && failed.tag == 0 && failed.fail == 7, "Result: fail-ветка через буфер");
-
-    // i32? — тегированный nullable.
-    struct Nullable { std::uint8_t tag; std::uint8_t pad[3]; std::int32_t value; };
-    Nullable some{};
-    std::int64_t seven[1] = {7};
-    rc = wml_call("wm$com.wml.m2$Ret$maybe", "(i32) -> i32?", seven, 1, nullptr, &some,
-                  sizeof some);
-    std::printf("maybe(7) = tag %d, value %d\n", some.tag, some.value);
-    check(rc == WML_OK && some.tag == 1 && some.value == 7, "T?: значение через буфер");
-
-    Nullable none{};
-    rc = wml_call("wm$com.wml.m2$Ret$maybe", "(i32) -> i32?", negative, 1, nullptr, &none,
-                  sizeof none);
-    std::printf("maybe(-1) = tag %d\n", none.tag);
-    check(rc == WML_OK && none.tag == 0, "T?: null через буфер");
-
-    // Скалярные возвраты в регистрах.
-    std::int64_t wide = 0;
-    rc = wml_call("wm$com.wml.m2$Ret$wide", "() -> u64", nullptr, 0, &wide, nullptr, 0);
-    check(rc == WML_OK && wide == 9000000000LL, "u64 в регистре");
-
-    std::int64_t ratioBits = 0;
-    std::int64_t ratioArg[1] = {10};
-    rc = wml_call("wm$com.wml.m2$Ret$ratio", "(i32) -> f64", ratioArg, 1, &ratioBits, nullptr, 0);
-    double ratio = 0.0;
-    std::memcpy(&ratio, &ratioBits, sizeof ratio);
-    std::printf("ratio(10) = %.2f\n", ratio);
-    check(rc == WML_OK && ratio > 2.49 && ratio < 2.51, "f64 в FP-регистре");
-
-    wml_shutdown();
-    return failures == 0 ? 0 : 1;
-}
-
-int cmdHashMismatch(const char* metaPath, const char* libPath) {
-    // Сценарий перехода на исправленный BLAKE3: подменяем в копии меты один байт
-    // binary_hash и убеждаемся, что отказ внятный и с обоими значениями.
-    std::string text;
-    FILE* in = std::fopen(metaPath, "rb");
-    if (in == nullptr) {
-        std::printf("не открывается %s\n", metaPath);
-        return 1;
-    }
-    std::vector<unsigned char> bytes;
-    unsigned char buffer[4096];
-    std::size_t got = 0;
-    while ((got = std::fread(buffer, 1, sizeof buffer, in)) > 0) {
-        bytes.insert(bytes.end(), buffer, buffer + got);
-    }
-    std::fclose(in);
-    // binary_hash лежит сразу после abi_hash — правим последний байт файла
-    // безопаснее: меняем байт в зоне хешей только в копии, которую не сохраняем.
-    if (bytes.size() > 200) bytes[bytes.size() / 2] ^= 0xFF;
-    char tempPath[512];
-    std::snprintf(tempPath, sizeof tempPath, "%s.corrupt", metaPath);
-    FILE* out = std::fopen(tempPath, "wb");
-    if (out == nullptr) return 1;
-    std::fwrite(bytes.data(), 1, bytes.size(), out);
-    std::fclose(out);
-
-    wml_meta_info info{};
-    std::int32_t rcProbe = wml_meta_probe(tempPath, &info);
-    std::printf("испорченная мета: wml_meta_probe rc=%d (%s)\n", rcProbe, wml_last_error());
-    check(rcProbe != WML_OK, "битая мета отклоняется на разборе");
-
-    char standard[65] = {0};
-    char compiler[65] = {0};
-    wml_hash_file(libPath, "blake3", standard, sizeof standard);
-    wml_hash_file(libPath, "wrkmine", compiler, sizeof compiler);
-    std::printf("библиотека: blake3=%s… wrkmine=%s…\n", standard + 8, compiler + 8);
-    std::remove(tempPath);
-    (void)metaPath;
-    return failures == 0 ? 0 : 1;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: wml_smoke hash <file>|meta <file.wmMeta>|layout|ring <n>|demo <mods_dir>|"
-                    "m2 <mods_dir>|hashmismatch <meta> <lib>\n");
+        std::printf("usage: wml_smoke hash <file>|meta <file.wmMeta>|layout|ring <n>|demo <mods_dir>\n");
         return 2;
     }
     std::string command = argv[1];
@@ -466,10 +270,6 @@ int main(int argc, char** argv) {
     if (command == "layout") return cmdLayout();
     if (command == "ring") return cmdRing(argc >= 3 ? argv[2] : "100000");
     if (command == "demo" && argc >= 3) return cmdDemo(argv[2]);
-    if (command == "m2" && argc >= 3) return cmdM2(argv[2]);
-    if (command == "deps" && argc >= 3) return cmdDeps(argv[2], false);
-    if (command == "deps-neg" && argc >= 3) return cmdDeps(argv[2], true);
-    if (command == "hashmismatch" && argc >= 4) return cmdHashMismatch(argv[2], argv[3]);
     std::printf("usage: wml_smoke hash <file>|meta <file.wmMeta>|layout|ring <n>|demo <mods_dir>\n");
     return 2;
 }

@@ -27,7 +27,7 @@ extern "C" {
 // ── версии ───────────────────────────────────────────────────────────────
 // WML_ABI_VERSION меняется при любом изменении сигнатур/структур ниже.
 // WML_RING_LAYOUT_VERSION меняется при изменении раскладки блока кольца.
-#define WML_ABI_VERSION 2  /* 2: wml_call2, wml_layout_of, wml_poll, зависимости, reload */
+#define WML_ABI_VERSION 1
 #define WML_RING_LAYOUT_VERSION 1
 #define WML_META_FORMAT_VERSION 2 /* WMTA/2 */
 
@@ -128,34 +128,6 @@ typedef struct wml_mod_info {
     char reason[256]; /* почему пропущен/не загрузился                */
 } wml_mod_info;
 
-// Раскладка значения по метаданным мода (см. wml_layout_of).
-typedef struct wml_value_layout {
-    int32_t known;
-    int32_t is_pointer; /* 1 — слот это указатель (class/event/interface/List/…)   */
-    int32_t is_tagged;  /* 1 — есть tag (Result, T? для не-указательных)           */
-    int32_t is_aggregate; /* 1 — передаётся указателем, возвращается через буфер   */
-    int64_t size;
-    int64_t align;
-    int64_t tag_offset;
-    int64_t ok_offset;   /* Result: ok; T?: value                                  */
-    int64_t fail_offset; /* Result: fail                                           */
-} wml_value_layout;
-
-// Одна зависимость мода, разрешённая из store.
-typedef struct wml_dep_info {
-    int32_t index;
-    int32_t ok;            /* 1 — проверки прошли                                   */
-    int32_t version_pinned; /* 1 — версия взята как pinned из resolvedRequires      */
-    int32_t library_loaded; /* 1 — библиотека dlopen'нута и wm_init вызван           */
-    char package[160];
-    char range[64];
-    char resolved_version[64];
-    char abi_hash[65];     /* ожидаемый (из resolvedRequires)                        */
-    char actual_abi_hash[65];
-    char library[192];
-    char reason[256];
-} wml_dep_info;
-
 #pragma pack(pop)
 
 // ── идентификация ────────────────────────────────────────────────────────
@@ -224,43 +196,11 @@ int32_t wml_call(const char *symbol, const char *signature, const int64_t *args,
                  int32_t argc, int64_t *out_value, void *out_buffer,
                  int64_t out_capacity);
 
-// Двухсловный результат: str возвращается как {ptr, len}, поэтому для него нужен
-// массив из двух слов. Для остальных типов достаточно wml_call.
-int32_t wml_call2(const char* symbol, const char* signature, const int64_t* args,
-                  int32_t argc, int64_t* out_words, int32_t out_word_count,
-                  void* out_buffer, int64_t out_capacity);
-
-// Раскладка типа по метаданным загруженного мода (индекс из wml_mod_get).
-// type_text — как в .wmMeta: "Result<u32, Fault>", "Rod[8]", "HeatSensor?".
-int32_t wml_layout_of(int32_t mod_index, const char* type_text, wml_value_layout* out);
-
-// Читает одну запись из обратного кольца (N2J) и сдвигает его consumer.
-// out_payload может быть NULL при capacity 0 (тогда только заголовок).
-int32_t wml_poll(int32_t* out_kind, void* out_payload, int32_t capacity, int32_t* out_len,
-                 int64_t* out_seq);
-
-// Зависимости: сколько разрешено из store и как проверены.
-int32_t wml_dep_count(void);
-int32_t wml_dep_get(int32_t index, wml_dep_info* out);
-
-// Значение generation в CTRL (растёт при перезагрузке набора или мода).
-int64_t wml_generation(void);
-
-// Частичная перезагрузка одного мода: wm_unload → dlclose → сборка/верификация →
-// dlopen → wm_init, generation++. Отказ, если от мода зависят другие загруженные.
-int32_t wml_reload_mod(const char* mod_id);
-
 // ── события (контракт 1.0 — регистрация из кода мода) ────────────────────
 // fn/ctx — значение-функция WrkMine {fn, ctx}; ядро хранит пару и вызывает
 // ((void(*)(void*, void*))fn)(ctx, event_ptr).
 int32_t wml_subscribe(int32_t event_id, int32_t prio, void *fn, void *ctx);
 int32_t wml_unsubscribe(int32_t event_id, void *fn, void *ctx);
-// Привязка события из .wmMeta к номеру: ядро само находит `handler`-символ,
-// создаёт экземпляр типа события через wm_new, ставит @prio из метаданных и
-// учитывает @cancel (цепочка прерывается, если обработчик выставил `cancelled`).
-// event_fqn — имя типа события из .wmMeta: "org.wmloader.api/GameEvent".
-int32_t wml_bind_event(int32_t event_id, const char* event_fqn);
-
 // Диспетчеризация события по реестру (по убыванию prio, затем порядок
 // регистрации). out_cancelled — 1, если цепочка прервана.
 int32_t wml_dispatch(int32_t event_id, void *event_ptr, int32_t *out_cancelled);

@@ -34,24 +34,26 @@ public final class RegistryProbe {
 
         Class<?> blockClass = Class.forName("net.minecraft.world.level.block.Block");
         Method getId = blockClass.getMethod("getId", Class.forName("net.minecraft.world.level.block.state.BlockState"));
-        Object stateRegistry = blockClass.getField("BLOCK_STATE_REGISTRY").get(null);
-        Method rawGetId = stateRegistry.getClass().getMethod("getId", Object.class);
         Object definition = blockClass.getMethod("getStateDefinition").invoke(block);
         Collection<?> states = (Collection<?>) definition.getClass().getMethod("getPossibleStates").invoke(definition);
         Object firstState = states.iterator().next();
         int registeredId = (int) getId.invoke(null, firstState);
-        int registeredRaw = (int) rawGetId.invoke(stateRegistry, firstState);
         System.out.println("PROBE_STATES=" + states.size());
         System.out.println("PROBE_STATE_ID=" + registeredId);
-        System.out.println("PROBE_STATE_ID_DIRECT=" + registeredRaw);
 
-        // контрольная ловушка: блок, зарегистрированный в обход моста, остаётся без id состояний
-        Object rawBlock = TestBlockContent.rawBlock;
-        Object rawDefinition = blockClass.getMethod("getStateDefinition").invoke(rawBlock);
-        Collection<?> rawStates =
-                (Collection<?>) rawDefinition.getClass().getMethod("getPossibleStates").invoke(rawDefinition);
-        Object rawState = rawStates.iterator().next();
-        System.out.println("PROBE_RAW_ID=" + rawGetId.invoke(stateRegistry, rawState));
+        // контрольная ловушка: блок, созданный в обход моста, остаётся без id
+        Class<?> blockProperties = Class.forName("net.minecraft.world.level.block.state.BlockBehaviour$Properties");
+        Class<?> resourceKey = Class.forName("net.minecraft.resources.ResourceKey");
+        Object blockRegistryKey = Class.forName("net.minecraft.core.registries.Registries").getField("BLOCK").get(null);
+        Object strayId = identifier.getMethod("parse", String.class).invoke(null, "wmloader:stray_block");
+        Object strayKey = resourceKey.getMethod("create", resourceKey, identifier).invoke(null, blockRegistryKey, strayId);
+        Object props = blockProperties.getMethod("of").invoke(null);
+        blockProperties.getMethod("setId", resourceKey).invoke(props, strayKey);
+        Object stray = blockClass.getConstructor(blockProperties).newInstance(props);
+        Object strayDefinition = blockClass.getMethod("getStateDefinition").invoke(stray);
+        Collection<?> strayStates =
+                (Collection<?>) strayDefinition.getClass().getMethod("getPossibleStates").invoke(strayDefinition);
+        System.out.println("PROBE_STRAY_ID=" + getId.invoke(null, strayStates.iterator().next()));
 
         // JVM-верификация трансформированных классов: загружаем и инициализируем серверную часть,
         // чтобы VerifyError в инъецированном байткоде не мог спрятаться до запуска клиента.
@@ -77,7 +79,7 @@ public final class RegistryProbe {
         }
         System.out.println("PROBE_VERIFIED=" + verified);
 
-        boolean ok = blockPresent && itemPresent && registeredId != -1 && registeredRaw != -1;
+        boolean ok = blockPresent && itemPresent && registeredId != -1;
         System.out.println(ok ? "PROBE_OK" : "PROBE_FAIL");
         System.exit(ok ? 0 : 1);
     }

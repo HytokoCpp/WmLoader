@@ -28,7 +28,6 @@ struct LayoutField {
 struct ValueLayout {
     bool known = false;
     bool isPointer = false;   // слот — указатель (8 байт)
-    bool isReference = false; // тип ссылочный (class/event/List/Map/…) — `T?` тоже указатель
     bool isTagged = false;    // есть tag (Result, T? для не-указательных)
     bool isAggregate = true;  // передаётся указателем / возвращается через буфер
     std::uint64_t size = 0;
