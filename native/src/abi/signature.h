@@ -19,11 +19,15 @@
 namespace wml {
 
 struct CallPlan {
-    enum class Ret { Void, Int, Float64, Float32, Sret, Unsupported };
+    // Pair — два машинных слова в регистрах (так возвращается `str`: {ptr, len}).
+    enum class Ret { Void, Int, Float64, Float32, Pair, Sret, Unsupported };
     std::vector<char> slots;  // 'I' (int64/ptr), 'F' (double), 'f' (float)
     Ret ret = Ret::Unsupported;
     std::uint64_t sretSize = 0;
     std::uint64_t sretAlign = 1;
+    std::uint64_t retSize = 0;   // размер значения результата (для проверок)
+    std::uint64_t retAlign = 1;
+    int retWords = 1;            // сколько машинных слов вернёт вызов
     bool needsSelf = false;  // ядро подставит self (методы класса/события)
 };
 

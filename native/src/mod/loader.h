@@ -50,7 +50,8 @@ int32_t unloadAll();
 
 // Вызов экспорта мода (см. wml_api.h wml_call).
 int32_t callExport(const char* symbol, const char* signature, const int64_t* args,
-                   int32_t argc, int64_t* outValue, void* outBuffer, int64_t outCapacity);
+                   int32_t argc, int64_t* outWords, int32_t outWordCount, void* outBuffer,
+                   int64_t outCapacity);
 
 // Внутренние помощники.
 void* resolveSymbol(ModEntry& mod, const std::string& symbol);
@@ -64,6 +65,6 @@ int32_t callPlain(void* fn);
 // Реализовано в abi/call.cpp.
 struct CallPlan;
 int32_t invokePlanned(void* fn, const CallPlan& plan, const std::uint64_t* words,
-                      std::size_t wordCount, std::uint64_t* outValue);
+                      std::size_t wordCount, std::uint64_t outValue[2]);
 
 }  // namespace wml

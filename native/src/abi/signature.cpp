@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "abi/layout.h"
 #include "abi/values.h"
 
 namespace wml {
@@ -133,12 +134,18 @@ Class classifyReturn(const Meta& meta, const std::string& type, CallPlan& out,
     std::string text = trim(type);
     if (text == "void") {
         out.ret = CallPlan::Ret::Void;
+        out.retWords = 0;
         return Class::Ok;
     }
-    if (text == "i8" || text == "i16" || text == "i32" || text == "i64" || text == "u8" ||
-        text == "u16" || text == "u32" || text == "u64" || text == "bool" ||
-        text == "char" || text == "arena") {
-        out.ret = CallPlan::Ret::Int;
+    ValueLayout layout;
+    if (!layoutOf(meta, text, layout, error)) return Class::Unsupported;
+    out.retSize = layout.size;
+    out.retAlign = layout.align == 0 ? 1 : layout.align;
+
+    if (text == "str") {
+        // {ptr, len} — два целочисленных регистра (abiReturn отдаёт %wm.str).
+        out.ret = CallPlan::Ret::Pair;
+        out.retWords = 2;
         return Class::Ok;
     }
     if (text == "f64") {
@@ -149,41 +156,20 @@ Class classifyReturn(const Meta& meta, const std::string& type, CallPlan& out,
         out.ret = CallPlan::Ret::Float32;
         return Class::Ok;
     }
-    if (text == "str") {
-        error = "возврат `str` (два регистра) вне контракта M1";
-        return Class::Unsupported;
-    }
-    if (startsWith(text, "List<") || startsWith(text, "Map<") || startsWith(text, "channel<") ||
-        startsWith(text, "ref<") || startsWith(text, "handle<")) {
-        out.ret = CallPlan::Ret::Int;  // указатель
-        return Class::Ok;
-    }
-    if (startsWith(text, "Result<")) {
-        error = "возврат `Result<…>` вне контракта M1 (нужен разбор раскладки)";
-        return Class::Unsupported;
-    }
-    std::string base = text;
-    if (!base.empty() && base.back() == '?') {
-        base.pop_back();
-        base = trim(base);
-    }
-    const MetaType* found = meta.findType(base);
-    if (found == nullptr) {
-        error = "тип результата `" + base + "` не найден в .wmMeta мода";
-        return Class::Unsupported;
-    }
-    if (found->kind == 2 || found->kind == 3 || found->kind == 4) {
-        out.ret = CallPlan::Ret::Int;  // указатель на экземпляр
-        return Class::Ok;
-    }
-    if (found->kind == 6) {
+    if (layout.isPointer) {
+        // class/event/interface/List/Map/channel/ref/handle/T? указательного типа
         out.ret = CallPlan::Ret::Int;
         return Class::Ok;
     }
-    // Любой агрегат возвращается через скрытый буфер (в т.ч. struct 8 байт).
+    if (!layout.isAggregate) {
+        out.ret = CallPlan::Ret::Int;  // примитив или enum
+        return Class::Ok;
+    }
+    // Любой агрегат (struct, Result, тегированный T?, кортеж, массив, str внутри
+    // агрегата) возвращается через скрытый первый буфер.
     out.ret = CallPlan::Ret::Sret;
-    out.sretSize = found->size == 0 ? 8 : found->size;
-    out.sretAlign = found->align == 0 ? 8 : found->align;
+    out.sretSize = layout.size == 0 ? 1 : layout.size;
+    out.sretAlign = layout.align == 0 ? 1 : layout.align;
     return Class::Ok;
 }
 

@@ -27,11 +27,19 @@ using ProtoF64 = double (*)(Words, Words, Words, Words, Words, Words, Words, Wor
                             double, double, double, double, double, double, double);
 using ProtoVoid = void (*)(Words, Words, Words, Words, Words, Words, Words, Words, double,
                            double, double, double, double, double, double, double);
+// Возврат в двух регистрах (str = {ptr, len}); структура из двух слов <= 16 байт
+// возвращается в x0:x1 (arm64) / rax:rdx (x86_64).
+struct TwoWords {
+    Words first;
+    Words second;
+};
+using ProtoPair = TwoWords (*)(Words, Words, Words, Words, Words, Words, Words, Words, double,
+                               double, double, double, double, double, double, double);
 
 }  // namespace
 
 int32_t invokePlanned(void* fn, const CallPlan& plan, const Words* words,
-                      std::size_t wordCount, Words* outValue) {
+                      std::size_t wordCount, Words outValue[2]) {
     if (fn == nullptr) return fail(WML_ERR_SYMBOL, "нулевой указатель функции");
     if (words == nullptr && wordCount != 0) return fail(WML_ERR_INVALID, "нет массива слотов");
     if (plan.slots.size() != wordCount) {
@@ -65,7 +73,21 @@ int32_t invokePlanned(void* fn, const CallPlan& plan, const Words* words,
             auto target = reinterpret_cast<ProtoVoid>(fn);
             target(ints[0], ints[1], ints[2], ints[3], ints[4], ints[5], ints[6], ints[7],
                    fps[0], fps[1], fps[2], fps[3], fps[4], fps[5], fps[6], fps[7]);
-            if (outValue != nullptr) *outValue = 0;
+            if (outValue != nullptr) {
+                outValue[0] = 0;
+                outValue[1] = 0;
+            }
+            return WML_OK;
+        }
+        case CallPlan::Ret::Pair: {
+            auto target = reinterpret_cast<ProtoPair>(fn);
+            TwoWords result = target(ints[0], ints[1], ints[2], ints[3], ints[4], ints[5],
+                                     ints[6], ints[7], fps[0], fps[1], fps[2], fps[3], fps[4],
+                                     fps[5], fps[6], fps[7]);
+            if (outValue != nullptr) {
+                outValue[0] = result.first;
+                outValue[1] = result.second;
+            }
             return WML_OK;
         }
         case CallPlan::Ret::Float64: {
@@ -73,7 +95,10 @@ int32_t invokePlanned(void* fn, const CallPlan& plan, const Words* words,
             double result = target(ints[0], ints[1], ints[2], ints[3], ints[4], ints[5],
                                    ints[6], ints[7], fps[0], fps[1], fps[2], fps[3], fps[4],
                                    fps[5], fps[6], fps[7]);
-            if (outValue != nullptr) *outValue = std::bit_cast<Words>(result);
+            if (outValue != nullptr) {
+                outValue[0] = std::bit_cast<Words>(result);
+                outValue[1] = 0;
+            }
             return WML_OK;
         }
         case CallPlan::Ret::Int:
@@ -83,7 +108,10 @@ int32_t invokePlanned(void* fn, const CallPlan& plan, const Words* words,
             Words result = target(ints[0], ints[1], ints[2], ints[3], ints[4], ints[5],
                                   ints[6], ints[7], fps[0], fps[1], fps[2], fps[3], fps[4],
                                   fps[5], fps[6], fps[7]);
-            if (outValue != nullptr) *outValue = result;
+            if (outValue != nullptr) {
+                outValue[0] = result;
+                outValue[1] = 0;
+            }
             return WML_OK;
         }
         case CallPlan::Ret::Sret: {
@@ -92,7 +120,10 @@ int32_t invokePlanned(void* fn, const CallPlan& plan, const Words* words,
             auto target = reinterpret_cast<ProtoVoid>(fn);
             target(ints[0], ints[1], ints[2], ints[3], ints[4], ints[5], ints[6], ints[7],
                    fps[0], fps[1], fps[2], fps[3], fps[4], fps[5], fps[6], fps[7]);
-            if (outValue != nullptr) *outValue = 0;
+            if (outValue != nullptr) {
+                outValue[0] = 0;
+                outValue[1] = 0;
+            }
             return WML_OK;
         }
         case CallPlan::Ret::Unsupported:

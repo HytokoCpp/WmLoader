@@ -1,6 +1,7 @@
 #include "wml_internal.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -15,7 +16,15 @@ namespace wml {
 
 namespace {
 thread_local std::string gError;
-int gLogLevel = static_cast<int>(LogLevel::Info);
+int defaultLogLevel() {
+    const char* env = std::getenv("WML_LOG");
+    if (env == nullptr || env[0] == '\0') return static_cast<int>(LogLevel::Info);
+    if (std::strcmp(env, "debug") == 0) return static_cast<int>(LogLevel::Debug);
+    if (std::strcmp(env, "warn") == 0) return static_cast<int>(LogLevel::Warn);
+    if (std::strcmp(env, "error") == 0) return static_cast<int>(LogLevel::Error);
+    return static_cast<int>(LogLevel::Info);
+}
+int gLogLevel = defaultLogLevel();
 void (*gLogSink)(int, const char*) = nullptr;
 }  // namespace
 

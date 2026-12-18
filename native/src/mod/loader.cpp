@@ -192,8 +192,14 @@ std::string compilerStamp(const std::string& compilerPath) {
     return stamp;
 }
 
-std::string cachePath(const Registry& reg, const std::string& id) {
-    return pathJoin(pathJoin(reg.cacheRoot, id), "cache.wml");
+// Кеш решения — на пару (мод, набор флагов): сборка с `--emit-llvm` и без него
+// даёт одинаковую библиотеку, но разные артефакты, и они не должны затирать
+// друг друга (как и в .wrkbuild самого компилятора).
+std::string cachePath(const Registry& reg, const std::string& id,
+                      const std::string& flags) {
+    Hash32 key = blake3(flags);
+    std::string shortKey = hex(key).substr(0, 8);
+    return pathJoin(pathJoin(reg.cacheRoot, id), "cache-" + shortKey + ".wml");
 }
 
 struct CacheFile {
@@ -528,7 +534,36 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
     }
 
     std::vector<ScanItem> items;
-    scanMods(modsDir, items);
+    // Если указали прямо на каталог мода (внутри есть `.wmMod`), он и есть мод,
+    // а не контейнер: иначе `mods/<mod>/org/...` дал бы мод с именем «org».
+    bool rootIsMod = false;
+    {
+        std::error_code walkEc;
+        for (const fs::directory_entry& entry :
+             fs::recursive_directory_iterator(modsDir,
+                                              fs::directory_options::skip_permission_denied,
+                                              walkEc)) {
+            if (walkEc) break;
+            if (!entry.is_regular_file(walkEc)) continue;
+            if (endsWith(entry.path().filename().string(), ".wmMod")) {
+                rootIsMod = true;
+                break;
+            }
+        }
+    }
+    if (rootIsMod) {
+        ScanItem item;
+        item.id = fileName(modsDir);
+        item.dir = modsDir;
+        item.hasSources = true;
+        std::string metaPath;
+        std::string libPath;
+        findArtifacts(modsDir, metaPath, libPath);
+        item.hasMeta = !metaPath.empty() && !libPath.empty();
+        items.push_back(std::move(item));
+    } else {
+        scanMods(modsDir, items);
+    }
     if (items.empty()) {
         return fail(WML_ERR_IO, "в " + modsDir + " нет ни одного каталога мода");
     }
@@ -556,11 +591,20 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                 continue;
             }
             CacheFile cache;
-            bool haveCache = readCache(cachePath(reg, item.id), cache);
             const std::string stamp = compilerStamp(reg.compilerPath);
             const std::string flagsText = flagsCanonical(emitLlvm, debug);
+            const std::string cacheFile = cachePath(reg, item.id, flagsText);
+            bool haveCache = readCache(cacheFile, cache);
             bool hit = haveCache && cache.compiler == stamp && cache.flags == flagsText &&
-                       !sources.empty() && cache.sources.size() == sources.size();
+                       !sources.empty() && cache.sources.size() == sources.size() &&
+                       fileExists(cache.metaPath) && fileExists(cache.libPath);
+            if (!hit) {
+                std::string why = !haveCache ? "нет файла кеша" : (cache.compiler != stamp
+                    ? "изменился компилятор" : (cache.flags != flagsText ? "флаги"
+                    : (cache.sources.size() != sources.size() ? "набор исходников"
+                       : "хеши исходников")));
+                log(LogLevel::Debug, "кеш мода " + item.id + " не принят: " + why);
+            }
             if (hit) {
                 for (const auto& source : sources) {
                     auto cached = cache.sources.find(source.first);
@@ -570,6 +614,13 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                         break;
                     }
                 }
+            }
+            if (!hit) {
+                std::string why = !haveCache ? "нет файла кеша" : (cache.compiler != stamp
+                    ? "изменился компилятор" : (cache.flags != flagsText ? "флаги"
+                    : (cache.sources.size() != sources.size() ? "набор исходников"
+                       : "хеши исходников")));
+                log(LogLevel::Debug, "кеш мода " + item.id + " не принят: " + why);
             }
             if (hit) {
                 log(LogLevel::Info, "мод " + item.id + ": кеш актуален (исходники и компилятор не менялись)");
@@ -601,13 +652,14 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                     CacheFile write;
                     write.compiler = stamp;
                     write.flags = flagsText;
-                    write.metaPath = metaPath;
-                    write.libPath = libPath;
+                    std::error_code absEc;
+                    write.metaPath = fs::absolute(metaPath, absEc).string();
+                    write.libPath = fs::absolute(libPath, absEc).string();
                     for (const auto& source : sources) {
                         write.sources[source.first] = hex(source.second);
                     }
                     std::string cacheError;
-                    if (!writeCache(cachePath(reg, item.id), write, cacheError)) {
+                    if (!writeCache(cacheFile, write, cacheError)) {
                         log(LogLevel::Warn, "кеш не записан: " + cacheError);
                     }
                 }
@@ -625,10 +677,6 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
             continue;
         }
 
-        if (mod->meta.formatVersion < 3) {
-            log(LogLevel::Warn, "мод " + mod->id + ": WMTA/2 — старый контракт вызова "
-                                "(агрегаты по полям до WRKM-17), пересоберите мод");
-        }
         mod->metaPath = metaPath;
         mod->libPath = libPath;
         mod->buildDir = parentDir(metaPath);
@@ -637,6 +685,10 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
             mod->reason = error;
             reg.mods.push_back(std::move(mod));
             continue;
+        }
+        if (mod->meta.formatVersion < 3) {
+            log(LogLevel::Warn, "мод " + mod->id + ": WMTA/2 — старый контракт вызова "
+                                "(агрегаты по полям до WRKM-17), пересоберите мод");
         }
         if ((flags & WML_LOAD_VERIFY) != 0) {
             if (!mod->meta.trailerMatchesAbi()) {
