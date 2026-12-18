@@ -41,11 +41,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -n "$wrkmine" ] && [ -n "$abi_probe" ] && [ -n "$meta_check" ] && [ -n "$mods" ] &&
-    [ -n "$work" ] || usage
+[ -n "$abi_probe" ] && [ -n "$meta_check" ] && [ -n "$mods" ] && [ -n "$work" ] || usage
 
-if [ ! -x "$wrkmine" ]; then
-    echo "SKIP: компилятор WrkMine не найден ($wrkmine) — интеграция не запускается"
+# Без компилятора тест не «падает», а пропускается: ctest видит код 77 → SKIP.
+if [ -z "$wrkmine" ] || [ ! -x "$wrkmine" ]; then
+    echo "SKIP: компилятор WrkMine не найден (${wrkmine:-путь не задан}) — интеграция не запускается"
     echo "      задайте -DWMLOADER_WRKMINE_BIN=/path/to/wrkmine"
     exit 77
 fi

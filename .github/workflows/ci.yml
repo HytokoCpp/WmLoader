@@ -5,7 +5,7 @@
 #   * вендоренный ASM совпадает с зафиксированными sha256;
 #   * Java-часть собирается без сети и проходит тесты, которым не нужен jar игры;
 #   * CMake-конфигурация и строгий разбор WMTA/2 и WMTA/3 на фикстурах.
-# Игровые тесты (ProfileResolveTest, TransformSmokeTest, RedirectTest) требуют client.jar и в CI не гоняются —
+# Игровые тесты (ProfileResolveTest, TransformSmokeTest, RedirectTest, ClassLoaderTest) требуют client.jar и в CI не гоняются —
 # они помечены как локальные в java/README.md. Интеграционный конвейер (integration.pipeline)
 # требует установленного WrkMine и в CI помечается SKIP (код 77).
 
@@ -41,7 +41,7 @@ jobs:
         run: |
           CP="java/out/main:java/out/test"
           for jar in third_party/asm/*.jar; do CP="$CP:$jar"; done
-          for test in AdviceExecutionTest RingBufferTest ClassLoaderTest; do
+          for test in AdviceExecutionTest RingBufferTest; do
             echo "=== $test"
             java --enable-native-access=ALL-UNNAMED -cp "$CP" "net.wmloader.test.$test"
           done
