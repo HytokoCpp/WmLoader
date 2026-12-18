@@ -88,7 +88,8 @@ done
 
 echo
 echo "== усечённые меты отвергаются на любой длине"
-total=$("$fixture" valid "$dir/valid.wmMeta" >/dev/null; /usr/bin/stat -f %z "$dir/valid.wmMeta")
+"$fixture" valid "$dir/valid.wmMeta" >/dev/null
+total=$(wc -c < "$dir/valid.wmMeta" | tr -d ' ')
 for length in 4 12 20 60 120 200 400 1000; do
     if [ "$length" -ge "$total" ]; then continue; fi
     file="$dir/trunc_$length.wmMeta"

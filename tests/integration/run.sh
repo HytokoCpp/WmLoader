@@ -63,7 +63,16 @@ pass=0
 fail=0
 ok() { echo "ok   $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL $1"; shift; printf '     %s\n' "$@" 2>/dev/null; fail=$((fail + 1)); }
-mtimes() { for f in "$@"; do /usr/bin/stat -f "%Fm" "$f"; done | tr '\n' ' '; }
+# mtime с долями секунды: BSD stat на macOS, GNU stat на Linux.
+mtimes() {
+    for f in "$@"; do
+        if /usr/bin/stat -f "%Fm" "$f" >/dev/null 2>&1; then
+            /usr/bin/stat -f "%Fm" "$f"
+        else
+            stat -c "%.9Y" "$f"
+        fi
+    done | tr '\n' ' '
+}
 
 rm -rf "$work"
 mkdir -p "$work/src" "$work/out" "$work/store" || exit 1

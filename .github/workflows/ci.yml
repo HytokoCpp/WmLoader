@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+#
+# CI проверяет только то, что не требует ни Minecraft, ни компилятора WrkMine:
+#   * вендоренный ASM совпадает с зафиксированными sha256;
+#   * Java-часть собирается без сети и проходит тесты, которым не нужен jar игры;
+#   * CMake-конфигурация и строгий разбор WMTA/2 и WMTA/3 на фикстурах.
+# Игровые тесты (ProfileResolveTest, TransformSmokeTest, RedirectTest) требуют client.jar и в CI не гоняются —
+# они помечены как локальные в java/README.md. Интеграционный конвейер (integration.pipeline)
+# требует установленного WrkMine и в CI помечается SKIP (код 77).
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  third_party:
+    name: vendor checksums
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ASM sha256
+        run: cd third_party/asm && sha256sum -c SHA256SUMS
+
+  java:
+    name: java build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: build (offline, ASM from third_party/asm)
+        run: ASM_DIR="$PWD/third_party/asm" bash java/build.sh
+      - name: tests without the game jar
+        run: |
+          CP="java/out/main:java/out/test"
+          for jar in third_party/asm/*.jar; do CP="$CP:$jar"; done
+          for test in AdviceExecutionTest RingBufferTest ClassLoaderTest; do
+            echo "=== $test"
+            java --enable-native-access=ALL-UNNAMED -cp "$CP" "net.wmloader.test.$test"
+          done
+      - name: jars produced
+        run: |
+          test -f java/wmloader.jar
+          test -f java/wmloader-agent.jar
+          unzip -p java/wmloader.jar META-INF/MANIFEST.MF | grep -q 'Premain-Class: net.wmloader.bootstrap.WmPremain'
+
+  cmake:
+    name: cmake and meta checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: configure without the native core
+        run: cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DWMLOADER_BUILD_NATIVE=OFF
+      - name: build
+        run: cmake --build build-ci -j 4
+      - name: strict WMTA parser tests
+        run: cd build-ci && ctest --output-on-failure -R integration.meta_checker
+      - name: ctest summary
+        run: cd build-ci && ctest --output-on-failure
