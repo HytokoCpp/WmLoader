@@ -23,8 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: SPDX headers present and correct
-        run: bash tools/check-spdx.sh
+      - name: SPDX headers present and correct (всё дерево)
+        run: bash tools/check-spdx.sh --all
 
   third_party:
     name: vendor checksums
