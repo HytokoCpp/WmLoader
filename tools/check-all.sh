@@ -152,6 +152,24 @@ fi
 # ── 5. примеры: сборка модом и загрузка ядром ──────────────────────────────
 loader=$(find "$build" -type f -name wmlo_example_load 2>/dev/null | head -1)
 
+# Сначала — собственные selftest примеров: каждый проверяет свой мод от сборки до выгрузки.
+selftest_dirs=""
+for selftest in $(find "$root/examples" -maxdepth 2 -name selftest.sh 2>/dev/null | sort); do
+    name=$(basename "$(dirname "$selftest")")
+    dir=$(dirname "$selftest")
+    if [ ! -x "$selftest" ]; then
+        record "selftest $name" "SKIP" "не исполняемый: ${selftest#$root/}"
+        continue
+    fi
+    if ( cd "$dir" && bash "$selftest" ) >"$logs/selftest-$name.log" 2>&1; then
+        ok_count=$(grep -c '^ok' "$logs/selftest-$name.log")
+        record "selftest $name" "ok" "$ok_count проверок, см. ${logs#$root/}/selftest-$name.log"
+        selftest_dirs="$selftest_dirs $dir"
+    else
+        record "selftest $name" "FAIL" "см. ${logs#$root/}/selftest-$name.log"
+    fi
+done
+
 example_count=0
 if [ -n "$loader" ] && [ -n "$wrkmine" ] && [ -x "$wrkmine" ]; then
     for modfile in $(find "$root/examples" -name '*.wmMod' 2>/dev/null); do
@@ -168,6 +186,15 @@ if [ -n "$loader" ] && [ -n "$wrkmine" ] && [ -x "$wrkmine" ]; then
             moddir=$(dirname "$moddir")
             i=$((i + 1))
         done
+        covered=0
+        for covered_dir in $selftest_dirs; do
+            case "$moddir" in
+                "$covered_dir"/*) covered=1 ;;
+            esac
+        done
+        if [ "$covered" -eq 1 ]; then
+            continue
+        fi
         out="$logs/example-$name"
         rm -rf "$out" && mkdir -p "$out/mods/$name"
         if ! WRKMINE_STDLIB="${WRKMINE_STDLIB:-}" "$wrkmine" build "$moddir" --out "$out" \
