@@ -54,12 +54,23 @@ else
     exit 3
 fi
 
+# Официальная установка внутри проекта важнее пользовательского каталога.
+if [ -z "${WMLOADER_MC_HOME:-}" ] && [ -d "$root/runtime/26.3" ]; then
+    mc_home="$root/runtime/26.3"
+fi
+version_for_home=$(basename "$mc_home")
+[ -z "${version:-}" ] && version="$version_for_home"
+
 java_bin="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 command -v "$java_bin" >/dev/null 2>&1 || die "нет java — задайте JAVA_HOME на JDK 25"
 java_major=$("$java_bin" -version 2>&1 | head -1 | sed -n 's/.*version "\([0-9]*\).*/\1/p')
 [ "${java_major:-0}" -ge 25 ] || die "нужна Java 25, найдена ${java_major:-неизвестно}"
 
-[ -d "$mc_home/versions" ] || die "нет установленного Minecraft: $mc_home (или задайте WMLOADER_MC_HOME)"
+if [ -f "$mc_home/$(basename "$mc_home").json" ] || [ -d "$mc_home/versions" ]; then
+    :
+else
+    die "нет установленного Minecraft: $mc_home (скачайте: tools/fetch-vanilla.sh, или задайте WMLOADER_MC_HOME)"
+fi
 [ -d "$mc_home/assets" ] || echo "run-client: предупреждение: в $mc_home нет assets — клиент докачает при первом запуске" >&2
 
 agent_jar=""
@@ -86,7 +97,7 @@ echo "  логи:   ${logs_dir#$root/}"
 
 # Прокидываем только то, о чём договорились: версия и каталог модов. Остальное —
 # забота Gradle-задачи, иначе свойства разъедутся с её ожиданиями.
-gradle_args=(--no-daemon "$target" "-Pversion=$version")
+gradle_args=(--no-daemon "$target" "-Pversion=$version" "-PminecraftHome=$mc_home")
 [ -n "$mods" ] && gradle_args+=("-Pmods=$mods")
 
 # ── запуск: единственный источник правды — Gradle-задача ──────────────────
