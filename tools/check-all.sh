@@ -7,6 +7,10 @@
 #   tools/check-all.sh            полный прогон, итоговая таблица, код возврата
 #   tools/check-all.sh --quick    без пересборки (использует готовый build dir)
 #
+# Клиент Minecraft здесь НЕ запускается ни при каких условиях: живой прогон требует окна
+# игры и разрешения владельца машины. Строка live всегда «SKIP: нужен запуск клиента»,
+# пока не передан --with-live (тогда запускается tests/live/run.sh как есть).
+#
 # Что проверяется, по порядку:
 #   1. cmake-конфигурация и сборка (ядро + wmprofile + тесты, Java по флагу)
 #   2. ctest: интеграционные тесты сборки (pipeline, meta_checker, blake3, profile, install)
@@ -24,7 +28,13 @@ cd "$root" || exit 2
 
 build="${WMLOADER_BUILD_DIR:-$root/build/check-all}"
 quick=0
-[ "${1:-}" = "--quick" ] && quick=1
+with_live=0
+for arg in "$@"; do
+    case "$arg" in
+        --quick) quick=1 ;;
+        --with-live) with_live=1 ;;
+    esac
+done
 
 logs="$build/check-all-logs"
 mkdir -p "$logs" || exit 2
@@ -218,7 +228,10 @@ if [ "$example_count" -eq 0 ] && [ -n "$loader" ] && [ -n "$wrkmine" ]; then
 fi
 
 # ── 6. живой прогон ────────────────────────────────────────────────────────
-if [ -x "$root/tests/live/run.sh" ]; then
+# Живой прогон открывает окно игры — только по явному --with-live и с разрешения владельца.
+if [ "$with_live" -eq 0 ]; then
+    record "live" "SKIP" "нужен запуск клиента (открывает окно) — запускается только с --with-live"
+elif [ -x "$root/tests/live/run.sh" ]; then
     if "$root/tests/live/run.sh" >"$logs/live.log" 2>&1; then
         record "live" "ok" "$(tail -1 "$logs/live.log" | cut -c1-80)"
     else
