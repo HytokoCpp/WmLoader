@@ -30,6 +30,10 @@ cmake/local-paths.cmake
 **/.wmloader-cache/
 *.wml
 
+# IDE
+.idea/
+.vscode/
+
 # macOS
 .DS_Store
 
