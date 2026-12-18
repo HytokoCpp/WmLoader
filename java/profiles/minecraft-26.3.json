@@ -447,7 +447,18 @@
           "name": "buildContents",
           "desc": "(Lnet/minecraft/world/item/CreativeModeTab$ItemDisplayParameters;)V"
         }
-      ]
+      ],
+      "fallback": {
+        "inject": "advice-enter",
+        "candidates": [
+          {
+            "class": "net.minecraft.world.item.CreativeModeTab",
+            "name": "getDisplayItems",
+            "desc": "()Ljava/util/Collection;"
+          }
+        ],
+        "note": "если buildContents исчезнет: добавляем в коллекцию в момент её чтения (Set не даёт дублей)"
+      }
     },
     "interact.client.attack": {
       "sides": [

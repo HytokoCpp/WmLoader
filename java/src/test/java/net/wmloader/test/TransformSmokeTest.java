@@ -26,6 +26,8 @@ import org.objectweb.asm.Opcodes;
 public final class TransformSmokeTest {
 
     private static final String HOOKS = "net/wmloader/runtime/Hooks";
+    private static final java.util.Set<String> HOOK_METHODS = java.util.Set.of(
+            "enter", "exit", "wrap", "fieldGet", "fieldSet", "enterThis", "exitThis");
 
     public static void main(String[] args) throws Exception {
         Path jar = TestSupport.referenceJar();
@@ -70,8 +72,10 @@ public final class TransformSmokeTest {
             int expectedPoints = all.size();
             TestSupport.check(points >= expectedPoints,
                     "вызовов-хуков не меньше числа точек (" + points + " >= " + expectedPoints + ")");
-            TestSupport.checkEquals(index.methodTargets(), methodsWithHooks,
-                    "каждый целевой метод получил хотя бы один хук");
+            TestSupport.check(methodsWithHooks >= index.methodTargets(),
+                    "каждый целевой метод получил хук: методов с хуками " + methodsWithHooks
+                            + ", целевых точек-методов " + index.methodTargets()
+                            + " (больше — за счёт точек-полей, они навешиваются на все методы класса)");
             TestSupport.check(classes > 0, "трансформировано классов: " + classes);
 
             byte[] untouched = transformer.transform(
@@ -104,7 +108,7 @@ public final class TransformSmokeTest {
                     public void visitMethodInsn(
                             int opcode, String owner, String name, String descriptor, boolean isInterface) {
                         if (opcode == Opcodes.INVOKESTATIC && HOOKS.equals(owner)
-                                && ("enter".equals(name) || "exit".equals(name) || "wrap".equals(name)) && !seen) {
+                                && HOOK_METHODS.contains(name) && !seen) {
                             seen = true;
                             counter[0]++;
                         }
@@ -127,7 +131,7 @@ public final class TransformSmokeTest {
                             int opcode, String owner, String name, String descriptor, boolean isInterface) {
                         if (opcode == Opcodes.INVOKESTATIC
                                 && HOOKS.equals(owner)
-                                && ("enter".equals(name) || "exit".equals(name) || "wrap".equals(name))) {
+                                && HOOK_METHODS.contains(name)) {
                             counter[0]++;
                         }
                     }

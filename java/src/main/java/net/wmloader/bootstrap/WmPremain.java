@@ -47,6 +47,8 @@ public final class WmPremain {
     private static void start(String phase, Instrumentation instrumentation) {
         Path home = home();
         WmLog.bindFile(home.resolve("logs").resolve("wmloader.log"));
+        java.util.concurrent.atomic.AtomicBoolean creativeCheckDone =
+                new java.util.concurrent.atomic.AtomicBoolean();
         WmLog.info("WmLoader " + phase + ": home=" + home);
 
         try {
@@ -92,15 +94,51 @@ public final class WmPremain {
                 WmRuntime runtime = new WmRuntime(
                         profile, report, transformer, home, config.contentProviders());
                 EventBus bus = new EventBus();
+                java.util.List<RegistryBridge.ModContent> providers = new java.util.ArrayList<>();
+                for (String provider : config.contentProviders()) {
+                    try {
+                        Class<?> type = Class.forName(provider, true, ClassLoader.getSystemClassLoader());
+                        providers.add((RegistryBridge.ModContent) type.getDeclaredConstructor().newInstance());
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        WmLog.error("поставщик контента " + provider + " не создан: " + e, e);
+                    }
+                }
+                java.nio.file.Path contentFile = home.resolve(config.contentFile());
+                if (Files.isRegularFile(contentFile)) {
+                    providers.add(new net.wmloader.registry.JsonContent(contentFile));
+                }
+                java.util.List<RegistryBridge.ModContent> contentProviders = java.util.List.copyOf(providers);
+                RegistryBridge.install(contentProviders);
+
                 net.wmloader.profile.ResolvedPoint registryPoint = report.resolved().get("registry.before-freeze");
                 if (registryPoint != null) {
-                    bus.bindEnter(
-                            registryPoint.index(),
-                            () -> RegistryBridge.run(home, config.contentProviders()));
+                    bus.bindEnter(registryPoint.index(), () -> {
+                        RegistryBridge.run();
+                        RegistryBridge.auditStates();
+                    });
+                }
+                net.wmloader.profile.ResolvedPoint creativePoint = report.resolved().get("creative.tab-build");
+                if (creativePoint != null) {
+                    if (creativePoint.actualKind() == net.wmloader.profile.InjectKind.ADVICE_EXIT) {
+                        bus.bindExitWithSelf(
+                                creativePoint.index(), net.wmloader.registry.CreativeTabBridge::onTabBuilt);
+                    } else {
+                        bus.bindEnterWithSelf(
+                                creativePoint.index(), net.wmloader.registry.CreativeTabBridge::onTabBuilt);
+                    }
                 }
                 net.wmloader.bridge.WmBridge nativeBridge = attachNativeCore(runtime, config, home, bus);
+                final java.util.concurrent.atomic.AtomicBoolean creativeOnce = creativeCheckDone;
                 Runnable tickAction = () -> {
                     try {
+                        if (config.verifyCreative() && creativeOnce.compareAndSet(false, true)) {
+                            // компоненты данных связываются только после загрузки мира — ждём первый тик
+                            if (net.wmloader.registry.CreativeTabBridge.smokeCheck()) {
+                                net.wmloader.registry.CreativeTabBridge.verifyAndReport();
+                            } else {
+                                creativeOnce.set(false);
+                            }
+                        }
                         bus.publishTick();
                         if (nativeBridge != null) {
                             nativeBridge.pump(config.pumpBudgetMicros());
@@ -115,6 +153,9 @@ public final class WmPremain {
                     if (tickPoint != null) {
                         bus.bindEnter(tickPoint.index(), tickAction);
                     }
+                }
+                if (config.tickEventId() > 0) {
+                    bus.bindTickEvent(config.tickEventId());
                 }
                 Hooks.installSink(bus);
                 WmRuntime.install(runtime);
@@ -176,6 +217,17 @@ public final class WmPremain {
                     WmLog.info(line);
                 } else {
                     WmLog.warn(line);
+                }
+            }
+
+            if (config.tickEventId() > 0) {
+                int tickStatus = bridge.setTickEvent(config.tickEventId());
+                if (tickStatus == WmBridge.OK) {
+                    bus.bindTickEvent(config.tickEventId());
+                    WmLog.info("событие тика привязано в ядре: " + config.tickEventId());
+                } else {
+                    WmLog.warn("wml_set_tick_event(" + config.tickEventId() + "): " + tickStatus
+                            + " (" + bridge.lastErrorText() + ")");
                 }
             }
 

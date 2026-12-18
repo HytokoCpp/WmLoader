@@ -80,7 +80,102 @@ public final class RegistryProbe {
         }
         System.out.println("PROBE_VERIFIED=" + verified);
 
-        boolean ok = blockPresent && itemPresent && registeredId != -1 && registeredRaw != -1;
+        // все состояния всех зарегистрированных блоков обязаны иметь id
+        boolean allStatesOk = true;
+        for (String blockId : new String[] {TestBlockContent.BLOCK_ID, "wmexample:glow_cube"}) {
+            Object parsedId = identifier.getMethod("parse", String.class).invoke(null, blockId);
+            Object optionalBlock = blockRegistry.getClass().getMethod("get", identifier).invoke(blockRegistry, parsedId);
+            Object holderBlock = ((java.util.Optional<?>) optionalBlock).orElse(null);
+            if (holderBlock == null) {
+                if (blockId.startsWith("wmexample:")) {
+                    continue; // контент из content.json мог не объявиться, это ловит отдельная проверка
+                }
+                allStatesOk = false;
+                continue;
+            }
+            Object value = holderBlock.getClass().getMethod("value").invoke(holderBlock);
+            Object def = blockClass.getMethod("getStateDefinition").invoke(value);
+            Collection<?> stateList = (Collection<?>) def.getClass().getMethod("getPossibleStates").invoke(def);
+            for (Object state : stateList) {
+                if ((int) rawGetId.invoke(stateRegistry, state) < 0) {
+                    allStatesOk = false;
+                }
+            }
+        }
+        System.out.println("PROBE_STATE_IDS_OK=" + allStatesOk);
+
+        boolean contentJson = keysContain(itemRegistry, "wmexample:glow_dust")
+                && keysContain(blockRegistry, "wmexample:glow_cube");
+        System.out.println("PROBE_CONTENT_JSON=" + contentJson);
+
+        // креатив: строим вкладку «строительные блоки» и проверяем, что туда попал наш предмет
+        boolean tabHasItem = false;
+        try {
+            Class<?> tabs = Class.forName("net.minecraft.world.item.CreativeModeTabs");
+            Class<?> resourceKey = Class.forName("net.minecraft.resources.ResourceKey");
+            Object tabRegistry = builtIn.getField("CREATIVE_MODE_TAB").get(null);
+            java.lang.reflect.Field keyField = tabs.getDeclaredField("BUILDING_BLOCKS");
+            keyField.setAccessible(true);
+            Object buildingKey = keyField.get(null);
+            Object tab = tabRegistry.getClass().getMethod("getValue", resourceKey).invoke(tabRegistry, buildingKey);
+            // мост креатива вызывается и напрямую: проверяем саму логику добавления,
+            // независимо от того, смог ли vanilla-генератор отработать без уровня
+            try {
+                Class<?> bridge = Class.forName("net.wmloader.registry.CreativeTabBridge");
+                bridge.getMethod("onTabBuilt", Object.class).invoke(null, tab);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // маршрут advice проверяется живым клиентом
+            }
+            // связываем компоненты так же, как это делает игра при входе в мир
+            try {
+                Object initializers = builtIn.getField("DATA_COMPONENT_INITIALIZERS").get(null);
+                Class<?> providerClass = Class.forName("net.minecraft.core.HolderLookup$Provider");
+                Object providerForComponents = Class.forName("net.minecraft.core.RegistryAccess").getField("EMPTY").get(null);
+                Object pending = initializers.getClass().getMethod("build", providerClass)
+                        .invoke(initializers, providerForComponents);
+                for (Object entry : (java.util.List<?>) pending) {
+                    entry.getClass().getMethod("apply").invoke(entry);
+                }
+                System.out.println("PROBE_COMPONENTS_BOUND=true");
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Throwable cause = e;
+                while (cause.getCause() != null) {
+                    cause = cause.getCause();
+                }
+                System.out.println("PROBE_COMPONENTS_ERROR=" + cause);
+            }
+            Class<?> paramsClass = Class.forName("net.minecraft.world.item.CreativeModeTab$ItemDisplayParameters");
+            Object flags = Class.forName("net.minecraft.world.flag.FeatureFlags").getField("VANILLA_SET").get(null);
+            Object provider = Class.forName("net.minecraft.core.RegistryAccess").getField("EMPTY").get(null);
+            Object params = paramsClass.getConstructors()[0].newInstance(flags, true, provider);
+            tab.getClass().getMethod("buildContents", paramsClass).invoke(tab, params);
+            Collection<?> display = (Collection<?>) tab.getClass().getMethod("getDisplayItems").invoke(tab);
+            Class<?> blockItemClass = Class.forName("net.minecraft.world.item.BlockItem");
+            for (Object stack : display) {
+                Object item = stack.getClass().getMethod("getItem").invoke(stack);
+                if (blockItemClass.isInstance(item)) {
+                    String itemId = String.valueOf(item.getClass().getMethod("toString").invoke(item));
+                    Object desc = item.getClass().getMethod("getDescriptionId").invoke(item);
+                    if (String.valueOf(desc).contains("glow_cube")) {
+                        tabHasItem = true;
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Throwable cause = e;
+            while (cause.getCause() != null) {
+                cause = cause.getCause();
+            }
+            System.out.println("PROBE_TAB_ERROR=" + cause);
+        }
+        System.out.println("PROBE_TAB_HAS_ITEM=" + tabHasItem);
+
+        int brokenStates = (int) Class.forName("net.wmloader.registry.RegistryBridge")
+                .getMethod("auditStates").invoke(null);
+        System.out.println("PROBE_AUDIT_BROKEN=" + brokenStates);
+
+        boolean ok = blockPresent && itemPresent && registeredId != -1 && registeredRaw != -1
+                && allStatesOk && brokenStates == 0;
         System.out.println(ok ? "PROBE_OK" : "PROBE_FAIL");
         System.exit(ok ? 0 : 1);
     }

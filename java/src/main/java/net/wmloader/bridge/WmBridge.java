@@ -63,13 +63,17 @@ public final class WmBridge implements AutoCloseable {
     public static final int MOD_FAILED = 2;
     public static final int MOD_UNLOADED = 3;
 
-    /** Обязательные символы: без них мост не имеет смысла. */
-    private static final String[] REQUIRED = {
-        "wml_abi_version", "wml_build_id", "wml_last_error",
-        "wml_ring_create", "wml_ring_destroy", "wml_ring_layout", "wml_ring_stats",
-        "wml_publish", "wml_pump", "wml_barrier",
-        "wml_load_all", "wml_mod_count", "wml_mod_get", "wml_unload_all",
-        "wml_poll", "wml_bind_event", "wml_dispatch", "wml_shutdown"
+    public static final String[] REQUIRED = {
+        "wml_abi_version", "wml_barrier", "wml_bind_event", "wml_bind_event2", "wml_build_id",
+        "wml_call", "wml_call2", "wml_complete", "wml_dep_count", "wml_dep_get", "wml_execute",
+        "wml_dispatch", "wml_generation", "wml_hash_file", "wml_layout_of",
+        "wml_last_error", "wml_load_all", "wml_meta_probe", "wml_mod_count", "wml_mod_get",
+        "wml_poll", "wml_publish", "wml_pump", "wml_query",
+        "wml_reload_mod", "wml_ring_create", "wml_ring_destroy", "wml_ring_layout",
+        "wml_ring_stats", "wml_set_tick_event", "wml_shutdown", "wml_snapshot_begin",
+        "wml_snapshot_commit", "wml_snapshot_epoch", "wml_snapshot_set_f64", "wml_snapshot_set_i64",
+        "wml_snapshot_tick", "wml_submit", "wml_subscribe", "wml_take_result",
+        "wml_unload_all", "wml_unsubscribe"
     };
 
     /** wml_mod_info из заголовка, pack(8). Проверяется тестом на равенство 912. */
@@ -111,6 +115,8 @@ public final class WmBridge implements AutoCloseable {
 
     private static final VarHandle INT = ValueLayout.JAVA_INT.varHandle();
     private static final VarHandle LONG = ValueLayout.JAVA_LONG.varHandle();
+    private static final VarHandle FLOAT = ValueLayout.JAVA_FLOAT_UNALIGNED.varHandle();
+    private static final VarHandle INT_UNALIGNED = ValueLayout.JAVA_INT_UNALIGNED.varHandle();
 
     private final Path library;
     private final Arena arena;
@@ -131,11 +137,15 @@ public final class WmBridge implements AutoCloseable {
     private final MethodHandle unloadAll;
     private final MethodHandle poll;
     private final MethodHandle bindEvent;
+    private final MethodHandle setTickEvent;
+    private final MethodHandle complete;
+    private final MethodHandle execute;
     private final MethodHandle dispatch;
     private final MethodHandle shutdownFn;
 
     private final MemorySegment scratch;
     private final long scratchHead;
+    private final MemorySegment tickPayload;
     private final AtomicLong published = new AtomicLong();
     private final AtomicLong backpressure = new AtomicLong();
     private volatile RingLayout layout;
@@ -177,12 +187,21 @@ public final class WmBridge implements AutoCloseable {
                         ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         this.bindEvent = handle(linker, "wml_bind_event",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        this.complete = handle(linker, "wml_complete",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG,
+                        ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
+        this.execute = handle(linker, "wml_execute",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG,
+                        ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        this.setTickEvent = handle(linker, "wml_set_tick_event",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         this.dispatch = handle(linker, "wml_dispatch",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         this.shutdownFn = handle(linker, "wml_shutdown", FunctionDescriptor.ofVoid());
 
         this.scratch = arena.allocate(64 * 1024, 8);
         this.scratchHead = 0;
+        this.tickPayload = arena.allocate(8, 4);
     }
 
     private MethodHandle handle(Linker linker, String name, FunctionDescriptor descriptor, Linker.Option... options) {
@@ -251,8 +270,10 @@ public final class WmBridge implements AutoCloseable {
 
     public String buildId() {
         try {
-            return string((MemorySegment) buildId.invokeExact(), 64);
+            MemorySegment pointer = (MemorySegment) buildId.invokeExact();
+            return string(pointer, 64);
         } catch (Throwable t) {
+            LOG.warning("wml_build_id не прочитан: " + t);
             return "?";
         }
     }
@@ -499,6 +520,62 @@ public final class WmBridge implements AutoCloseable {
     public int bindEvent(int eventId, String eventFqn) {
         MemorySegment name = arena.allocateFrom(eventFqn);
         return callInt(bindEvent, eventId, name);
+    }
+
+    /**
+     * Тик игрока как событие мода: ядро НЕ диспетчеризует {@code WML_KIND_TICK} само
+     * (в {@code wml_pump} эта запись только считается), поэтому Java зовёт {@code wml_dispatch}
+     * с payload события {@code {f32 dt; u32 tick}} — ровно как в {@code TickEvent.wmData}.
+     */
+    public int dispatchTick(int eventId, float dt, int tick) {
+        FLOAT.set(tickPayload, 0L, dt);
+        INT_UNALIGNED.set(tickPayload, 4L, tick);
+        MemorySegment outCancelled = arena.allocate(4, 4);
+        return callInt(dispatch, eventId, tickPayload, outCancelled);
+    }
+
+    /**
+     * Привязка события тика: ядро само заполняет поля payload по именам и раздаёт
+     * записи {@code WML_KIND_TICK} обработчикам. Прямой {@code wml_dispatch} для тика
+     * вызывать нельзя — обработчик получит каждый тик дважды.
+     */
+    public int setTickEvent(int eventId) {
+        if (setTickEvent == null) {
+            LOG.warning("в ядре нет wml_set_tick_event — тик до модов не дойдёт");
+            return -1;
+        }
+        return callInt(setTickEvent, eventId);
+    }
+
+    /**
+     * Ответ Java на команду мода: ядро кладёт результат в слот {@code seq},
+     * откуда мод заберёт его через {@code wml_take_result}.
+     */
+    public int complete(long seq, int status, long value) {
+        try {
+            return (int) complete.invokeExact(seq, status, value);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_complete: " + t, t);
+        }
+    }
+
+    /** Прямой вызов команды без кольца: тесты и локальные команды ядра. */
+    public int execute(int descId, long a, long b, int[] outStatus, long[] outValue) {
+        MemorySegment status = arena.allocate(4, 4);
+        MemorySegment value = arena.allocate(8, 8);
+        int rc;
+        try {
+            rc = (int) execute.invokeExact(descId, a, b, status, value);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_execute: " + t, t);
+        }
+        if (outStatus != null && outStatus.length > 0) {
+            outStatus[0] = (int) INT.get(status, 0L);
+        }
+        if (outValue != null && outValue.length > 0) {
+            outValue[0] = (long) LONG.get(value, 0L);
+        }
+        return rc;
     }
 
     public int dispatch(int eventId, long eventPointer) {

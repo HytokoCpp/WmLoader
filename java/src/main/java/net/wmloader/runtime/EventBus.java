@@ -35,6 +35,8 @@ public final class EventBus implements Hooks.EventSink {
     private volatile RingBuffer toNative;
     private volatile RingBuffer fromNative;
     private volatile WmBridge bridge;
+    private volatile int tickEventId = -1;
+    private volatile long lastTickNanos;
     private final AtomicLong eventsPublished = new AtomicLong();
     private final AtomicLong nativeRecords = new AtomicLong();
     private final AtomicLong faults = new AtomicLong();
@@ -57,6 +59,14 @@ public final class EventBus implements Hooks.EventSink {
     public void bindRings(RingBuffer toNative, RingBuffer fromNative) {
         this.toNative = toNative;
         this.fromNative = fromNative;
+    }
+
+    /**
+     * Номер события тика (из привязки {@code wml_bind_event}). Ядро не диспетчеризует
+     * {@code WML_KIND_TICK}, поэтому тик доставляется в моды явным {@code wml_dispatch}.
+     */
+    public void bindTickEvent(int eventId) {
+        this.tickEventId = eventId;
     }
 
     /** Мост к ядру: с этого момента публикация идёт через {@code wml_publish}/{@code wml_poll}. */
@@ -101,6 +111,12 @@ public final class EventBus implements Hooks.EventSink {
     public void publishTick() {
         long tick = ticks.incrementAndGet();
         WmBridge target = bridge;
+        long now = System.nanoTime();
+        long previous = lastTickNanos;
+        lastTickNanos = now;
+        float dt = previous == 0 ? 0.05f : (now - previous) / 1_000_000_000.0f;
+        // Тик доставляется ядром по записи WML_KIND_TICK (wml_set_tick_event);
+        // прямой wml_dispatch здесь дал бы двойной вызов обработчика.
         if (target != null) {
             scratchSegment.set(ValueLayout.JAVA_LONG_UNALIGNED, 0L, tick);
             scratchSegment.set(ValueLayout.JAVA_LONG_UNALIGNED, 8L, System.nanoTime());
@@ -158,11 +174,63 @@ public final class EventBus implements Hooks.EventSink {
                 + ", событий " + eventsPublished.get()
                 + ", ответов вычитано " + repliesDrained.get() + "/" + nativeRecords.get()
                 + (faults.get() > 0 ? ", FAULT " + faults.get() : "")
-                + (hasNativeRings() ? "" : " (нативных колец нет)");
+                + (tickEventId > 0 ? ", событие тика " + tickEventId : ", событие тика не привязано")
+        + (hasNativeRings() ? "" : " (нативных колец нет)");
     }
 
     public long faults() {
         return faults.get();
+    }
+
+    @SuppressWarnings("unchecked")
+    private final java.util.function.Consumer<Object>[] onExitWithSelf =
+            (java.util.function.Consumer<Object>[]) new java.util.function.Consumer<?>[MAX_POINTS];
+    @SuppressWarnings("unchecked")
+    private final java.util.function.Consumer<Object>[] onEnterWithSelf =
+            (java.util.function.Consumer<Object>[]) new java.util.function.Consumer<?>[MAX_POINTS];
+
+    /** Маршрут «вход метода с получателем»: нужен fallback-точке креатива (getDisplayItems). */
+    public void bindEnterWithSelf(int pointIndex, java.util.function.Consumer<Object> action) {
+        if (pointIndex < 0 || pointIndex >= MAX_POINTS) {
+            throw new IllegalArgumentException("индекс точки вне диапазона: " + pointIndex);
+        }
+        onEnterWithSelf[pointIndex] = action;
+    }
+
+    @Override
+    public void onPointWithSelf(int pointIndex, Object self) {
+        if (pointIndex < 0 || pointIndex >= MAX_POINTS) {
+            return;
+        }
+        enterCounts[pointIndex].incrementAndGet();
+        java.util.function.Consumer<Object> action = onEnterWithSelf[pointIndex];
+        if (action != null) {
+            action.accept(self);
+        }
+        Runnable plain = onEnter[pointIndex];
+        if (plain != null) {
+            plain.run();
+        }
+    }
+
+    /** Маршрут «выход метода с получателем»: нужен пост-обработке вроде buildContents. */
+    public void bindExitWithSelf(int pointIndex, java.util.function.Consumer<Object> action) {
+        if (pointIndex < 0 || pointIndex >= MAX_POINTS) {
+            throw new IllegalArgumentException("индекс точки вне диапазона: " + pointIndex);
+        }
+        onExitWithSelf[pointIndex] = action;
+    }
+
+    @Override
+    public void onPointExitWithSelf(int pointIndex, Object self) {
+        if (pointIndex < 0 || pointIndex >= MAX_POINTS) {
+            return;
+        }
+        exitCounts[pointIndex].incrementAndGet();
+        java.util.function.Consumer<Object> action = onExitWithSelf[pointIndex];
+        if (action != null) {
+            action.accept(self);
+        }
     }
 
     public void bindEnter(int pointIndex, Runnable action) {
@@ -207,6 +275,16 @@ public final class EventBus implements Hooks.EventSink {
     public int boundPoints() {
         int bound = 0;
         for (Runnable action : onEnter) {
+            if (action != null) {
+                bound++;
+            }
+        }
+        for (java.util.function.Consumer<Object> action : onExitWithSelf) {
+            if (action != null) {
+                bound++;
+            }
+        }
+        for (java.util.function.Consumer<Object> action : onEnterWithSelf) {
             if (action != null) {
                 bound++;
             }

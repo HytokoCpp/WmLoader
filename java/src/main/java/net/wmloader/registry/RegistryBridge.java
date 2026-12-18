@@ -28,6 +28,9 @@ public final class RegistryBridge {
 
     private static final AtomicBoolean RAN = new AtomicBoolean();
     private static final List<String> registered = new ArrayList<>();
+    private static final java.util.Map<String, Object> values = new java.util.LinkedHashMap<>();
+    private static final List<Object> contentItems = new ArrayList<>();
+    private static volatile boolean degraded;
 
     private RegistryBridge() {
     }
@@ -48,13 +51,29 @@ public final class RegistryBridge {
      * Регистрация всего объявленного контента. Идемпотентна: повторный вход (например, при
      * повторном bootstrap в тестовом харнессе) ничего не дублирует.
      */
-    public static int run(Path home, List<String> providers) {
+    private static volatile List<ModContent> installed = List.of();
+
+    /** Контент, объявленный при старте: используется и основным путём, и fallback-подменой. */
+    public static void install(List<ModContent> content) {
+        installed = List.copyOf(content);
+    }
+
+    /** Регистрация всего установленного контента. Идемпотентна. */
+    public static int run() {
+        return run(installed);
+    }
+
+    public static int run(Path home, List<ModContent> content) {
+        return run(content);
+    }
+
+    public static int run(List<ModContent> content) {
         if (!RAN.compareAndSet(false, true)) {
             WmLog.warn("RegistryBridge: повторный вызов проигнорирован");
             return 0;
         }
-        if (providers == null || providers.isEmpty()) {
-            WmLog.info("RegistryBridge: контента нет (contentProviders пуст)");
+        if (content == null || content.isEmpty()) {
+            WmLog.info("RegistryBridge: контента нет (contentProviders пуст, content.json отсутствует)");
             return 0;
         }
         Mc mc;
@@ -69,23 +88,26 @@ public final class RegistryBridge {
             @Override
             public void registerBlock(String id, Object block) {
                 mc.register(mc.blockRegistry, mc.blockKey, id, block, "block");
+                values.put("block" + id, block);
                 mc.addStates(block);
+                mc.verifyStates(id, block);
             }
 
             @Override
             public void registerItem(String id, Object item) {
                 mc.register(mc.itemRegistry, mc.itemKey, id, item, "item");
+                values.put("item" + id, item);
+                contentItems.add(item);
             }
         };
 
-        for (String provider : providers) {
+        for (ModContent provider : content) {
             try {
-                Class<?> type = Class.forName(provider, true, ClassLoader.getSystemClassLoader());
-                ModContent content = (ModContent) type.getDeclaredConstructor().newInstance();
-                content.declare(registrar);
-                WmLog.info("RegistryBridge: контент " + provider + " объявлен");
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                WmLog.error("RegistryBridge: поставщик " + provider + " не отработал: " + e, e);
+                provider.declare(registrar);
+                WmLog.info("RegistryBridge: контент " + provider.getClass().getName() + " объявлен");
+            } catch (RuntimeException e) {
+                WmLog.error("RegistryBridge: поставщик " + provider.getClass().getName()
+                        + " не отработал: " + e, e);
             }
         }
 
@@ -96,13 +118,7 @@ public final class RegistryBridge {
     /** Хендлер fallback-подмены {@code freeze()} внутри {@code bootStrap}: регистрируем и замораживаем. */
     public static void runForBootstrap() {
         try {
-            Path home = net.wmloader.runtime.WmRuntime.get() == null
-                    ? Path.of(".").toAbsolutePath()
-                    : net.wmloader.runtime.WmRuntime.get().home();
-            List<String> providers = net.wmloader.runtime.WmRuntime.get() == null
-                    ? List.of()
-                    : net.wmloader.runtime.WmRuntime.get().contentProviders();
-            run(home, providers);
+            run();
         } catch (RuntimeException e) {
             WmLog.error("RegistryBridge: регистрация перед freeze не удалась: " + e, e);
         }
@@ -115,6 +131,59 @@ public final class RegistryBridge {
 
     public static List<String> registeredIds() {
         return List.copyOf(registered);
+    }
+
+    /** Зарегистрированный объект по виду и id (нужен контент-провайдерам и креативу). */
+    public static Object registeredValue(String kind, String id) {
+        return values.get(kind + id);
+    }
+
+    /** Все зарегистрированные предметы — их добавляет CreativeTabBridge во вкладки. */
+    public static List<Object> contentItems() {
+        return List.copyOf(contentItems);
+    }
+
+    /**
+     * Аудит всех состояний зарегистрированных блоков. Возвращает число состояний без id:
+     * ненулевое значение означает, что такие блоки станут воздухом в мире.
+     */
+    public static int auditStates() {
+        if (values.isEmpty()) {
+            return 0;
+        }
+        int broken = 0;
+        try {
+            Mc mc = Mc.load();
+            for (java.util.Map.Entry<String, Object> entry : values.entrySet()) {
+                if (!entry.getKey().startsWith("block")) {
+                    continue;
+                }
+                Object definition = entry.getValue().getClass().getMethod("getStateDefinition").invoke(entry.getValue());
+                Collection<?> states =
+                        (Collection<?>) definition.getClass().getMethod("getPossibleStates").invoke(definition);
+                for (Object state : states) {
+                    Object mapped = mc.idMapperGetId.invoke(mc.blockStateRegistry, state);
+                    if (((Number) mapped).intValue() < 0) {
+                        broken++;
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            WmLog.error("аудит состояний не выполнен: " + e, e);
+            return -1;
+        }
+        if (broken > 0) {
+            degraded = true;
+            WmLog.error("аудит: " + broken + " состояний без id — блоки с ними станут воздухом");
+        } else {
+            WmLog.info("аудит: все состояния зарегистрированных блоков имеют id");
+        }
+        return broken;
+    }
+
+    /** true, если хотя бы одно состояние блока осталось без id (блок стал бы воздухом). */
+    public static boolean degraded() {
+        return degraded;
     }
 
     /** Отражение по классам игры: единственное место с именами Minecraft. */
@@ -132,6 +201,7 @@ public final class RegistryBridge {
         final Method idMapperAdd;
         final Method initCache;
         final Method freeze;
+        final Method idMapperGetId;
 
         private Mc(
                 Object blockRegistry,
@@ -144,6 +214,7 @@ public final class RegistryBridge {
                 Method identifierParse,
                 Object blockStateRegistry,
                 Method idMapperAdd,
+                Method idMapperGetId,
                 Method initCache,
                 Method freeze) {
             this.blockRegistry = blockRegistry;
@@ -156,6 +227,7 @@ public final class RegistryBridge {
             this.identifierParse = identifierParse;
             this.blockStateRegistry = blockStateRegistry;
             this.idMapperAdd = idMapperAdd;
+            this.idMapperGetId = idMapperGetId;
             this.initCache = initCache;
             this.freeze = freeze;
         }
@@ -179,6 +251,8 @@ public final class RegistryBridge {
             identifierParse.setAccessible(true);
             Method idMapperAdd = idMapper.getMethod("add", Object.class);
             idMapperAdd.setAccessible(true);
+            Method idMapperGetId = idMapper.getMethod("getId", Object.class);
+            idMapperGetId.setAccessible(true);
             Method initCache = blockStateBase.getMethod("initCache");
             initCache.setAccessible(true);
             Method freeze = builtIn.getDeclaredMethod("freeze");
@@ -195,7 +269,7 @@ public final class RegistryBridge {
             Object registrationInfoValue = registrationInfo.getField("BUILT_IN").get(null);
 
             return new Mc(blockRegistry, itemRegistry, blockKey, itemKey, registrationInfoValue, register,
-                    resourceKeyCreate, identifierParse, blockStateRegistry, idMapperAdd, initCache, freeze);
+                    resourceKeyCreate, identifierParse, blockStateRegistry, idMapperAdd, idMapperGetId, initCache, freeze);
         }
 
         void register(Object registry, Object registryKey, String id, Object value, String what) {
@@ -224,6 +298,34 @@ public final class RegistryBridge {
                 throw new IllegalStateException("досчёт состояний блока не удался: " + cause, cause);
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("досчёт состояний блока не удался: " + e, e);
+            }
+        }
+
+        /**
+         * Проверка id состояний — превращает тихую деградацию в громкую: без досчёта
+         * {@code Block.getId(state)} вернёт 0, то есть воздух, и блок «исчезнет» из мира.
+         */
+        void verifyStates(String id, Object block) {
+            try {
+                Object definition = block.getClass().getMethod("getStateDefinition").invoke(block);
+                Collection<?> states = (Collection<?>) definition.getClass().getMethod("getPossibleStates").invoke(definition);
+                int broken = 0;
+                for (Object state : states) {
+                    Object mapped = idMapperGetId.invoke(blockStateRegistry, state);
+                    if (((Number) mapped).intValue() < 0) {
+                        broken++;
+                    }
+                }
+                if (broken > 0) {
+                    degraded = true;
+                    WmLog.error("блок " + id + ": " + broken + " из " + states.size()
+                            + " состояний без id — в мире он станет воздухом (BLOCK_STATE_REGISTRY не досчитан)");
+                } else {
+                    WmLog.info("блок " + id + ": состояний " + states.size() + ", все с id");
+                }
+            } catch (ReflectiveOperationException e) {
+                degraded = true;
+                WmLog.error("блок " + id + ": проверка id состояний не удалась: " + e, e);
             }
         }
 

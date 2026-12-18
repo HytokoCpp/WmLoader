@@ -23,6 +23,8 @@ public final class Injectors {
     private static final Method ENTER_HOOK = Method.getMethod("void enter (int)");
     private static final Method EXIT_HOOK = Method.getMethod("void exit (int)");
     private static final Method WRAP_HOOK = Method.getMethod("java.lang.Object wrap (int, java.lang.Object)");
+    private static final Method ENTER_THIS_HOOK = Method.getMethod("void enterThis (int, java.lang.Object)");
+    private static final Method EXIT_THIS_HOOK = Method.getMethod("void exitThis (int, java.lang.Object)");
 
     private Injectors() {
     }
@@ -31,10 +33,18 @@ public final class Injectors {
         String name = point.methodName();
         String desc = point.actualDesc();
         int index = point.index();
+        boolean captureThis = "this".equals(point.spec().capture()) && (access & Opcodes.ACC_STATIC) == 0;
         return switch (point.actualKind()) {
             case ADVICE_ENTER -> new AdviceAdapter(Opcodes.ASM9, delegate, access, name, desc) {
                 @Override
                 protected void onMethodEnter() {
+                    if (captureThis) {
+                        loadThis();
+                        push(index);
+                        swap();
+                        invokeStatic(Type.getObjectType(HOOKS), ENTER_THIS_HOOK);
+                        return;
+                    }
                     push(index);
                     invokeStatic(Type.getObjectType(HOOKS), ENTER_HOOK);
                 }
@@ -42,6 +52,13 @@ public final class Injectors {
             case ADVICE_EXIT -> new AdviceAdapter(Opcodes.ASM9, delegate, access, name, desc) {
                 @Override
                 protected void onMethodExit(int opcode) {
+                    if (captureThis) {
+                        loadThis();
+                        push(index);
+                        swap();
+                        invokeStatic(Type.getObjectType(HOOKS), EXIT_THIS_HOOK);
+                        return;
+                    }
                     push(index);
                     invokeStatic(Type.getObjectType(HOOKS), EXIT_HOOK);
                 }

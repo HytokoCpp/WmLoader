@@ -40,6 +40,13 @@ public final class WmLog {
         emit("INFO", message, null);
     }
 
+    /** Диагностика уровня ниже info: пишется только в файл при включённом подробном логе. */
+    public static void fine(String message) {
+        if (Boolean.getBoolean("wmloader.verbose")) {
+            write("FINE", message, null);
+        }
+    }
+
     public static void warn(String message) {
         emit("WARN", message, null);
     }

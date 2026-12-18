@@ -27,7 +27,10 @@ public record WmConfig(
         java.util.List<String> contentProviders,
         java.util.List<EventBinding> events,
         boolean loadBuild,
-        int pumpBudgetMicros) {
+        int pumpBudgetMicros,
+        String contentFile,
+        int tickEventId,
+        boolean verifyCreative) {
 
     /** Привязка события из метаданных мода к числовому id, который понимает ядро. */
     public record EventBinding(int id, String fqn) {
@@ -37,7 +40,7 @@ public record WmConfig(
 
     public static WmConfig defaults() {
         return new WmConfig(DEFAULT_PROFILE, "profiles", "mods", WmBridge.defaultLibraryName(),
-                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000);
+                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000, "content.json", -1, false);
     }
 
     public static WmConfig load(Path home) throws IOException {
@@ -73,7 +76,10 @@ public record WmConfig(
                 java.util.List.copyOf(providers),
                 java.util.List.copyOf(events),
                 Json.optBoolean(root, "loadBuild", defaults.loadBuild),
-                Json.optInt(root, "pumpBudgetMicros", defaults.pumpBudgetMicros));
+                Json.optInt(root, "pumpBudgetMicros", defaults.pumpBudgetMicros),
+                Json.optString(root, "contentFile", defaults.contentFile),
+                Json.optInt(root, "tickEventId", defaults.tickEventId),
+                Json.optBoolean(root, "verifyCreative", defaults.verifyCreative));
     }
 
     public Path profileFile(Path home) {

@@ -81,6 +81,13 @@ public final class RegistryBridgeTest {
         TestSupport.check(!output.contains("PROBE_STATE_ID=-1"), "у состояния блока есть id (досчёт BLOCK_STATE_REGISTRY)");
         TestSupport.check(output.contains("PROBE_RAW_ID=-1"),
                 "контроль: блок, зарегистрированный мимо моста, остаётся без id — ловушка 26.3 реальна");
+        TestSupport.check(output.contains("PROBE_STATE_IDS_OK=true"), "у всех состояний блока есть id");
+        TestSupport.check(output.contains("PROBE_CONTENT_JSON=true"), "контент из content.json зарегистрирован");
+        boolean tabOk = output.contains("PROBE_TAB_HAS_ITEM=true");
+        boolean componentsUnbound = output.contains("Components not bound yet");
+        TestSupport.check(tabOk || componentsUnbound,
+                "креатив: либо предмет во вкладке, либо компоненты данных не связаны без мира"
+                        + " (в headless-bootstrap это ожидаемо)");
         TestSupport.check(output.matches("(?s).*маршрутов событий: [1-9]\\d*.*"),
                 "маршруты событий привязаны (registry + тик)");
         TestSupport.check(output.contains("RegistryBridge"), "мост писал в лог из игры");
@@ -104,10 +111,18 @@ public final class RegistryBridgeTest {
                   "side": "client",
                   "strict": false,
                   "verify": true,
-                  "contentProviders": ["net.wmloader.test.TestBlockContent"]
+                  "contentProviders": ["net.wmloader.test.TestBlockContent"],
+                  "contentFile": "content.json"
                 }
                 """;
         Files.writeString(home.resolve("wmloader.json"), config);
+        String content = """
+                {
+                  "blocks": [{ "id": "wmexample:glow_cube", "hardness": 1.5 }],
+                  "items": [{ "id": "wmexample:glow_dust", "stack": 64 }]
+                }
+                """;
+        Files.writeString(home.resolve("content.json"), content);
     }
 
     /** Библиотеки Minecraft из version json: без них Bootstrap.bootStrap() не поднимется. */

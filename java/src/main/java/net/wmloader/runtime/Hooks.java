@@ -50,6 +50,14 @@ public final class Hooks {
 
         default void onFieldSet(int pointIndex, Object owner, Object value) {
         }
+
+        default void onPointWithSelf(int pointIndex, Object self) {
+            onPoint(pointIndex);
+        }
+
+        default void onPointExitWithSelf(int pointIndex, Object self) {
+            onPointExit(pointIndex);
+        }
     }
 
     public static void installSink(EventSink eventSink) {
@@ -75,6 +83,38 @@ public final class Hooks {
             }
         } catch (Throwable ignored) {
             // вызов из чужого метода: не имеем права порождать исключения
+        }
+    }
+
+    /** Advice на вход метода с получателем: нужен точкам вроде buildContents. */
+    public static void enterThis(int pointIndex, Object self) {
+        try {
+            TOTAL.incrementAndGet();
+            if (pointIndex >= 0 && pointIndex < PER_POINT.length()) {
+                PER_POINT.incrementAndGet(pointIndex);
+            }
+            EventSink current = sink;
+            if (current != null) {
+                current.onPointWithSelf(pointIndex, self);
+            }
+        } catch (Throwable ignored) {
+            // из чужого метода исключения не выпускаем
+        }
+    }
+
+    /** Advice на выход метода с получателем. */
+    public static void exitThis(int pointIndex, Object self) {
+        try {
+            EXITS.incrementAndGet();
+            if (pointIndex >= 0 && pointIndex < EXITS_PER_POINT.length()) {
+                EXITS_PER_POINT.incrementAndGet(pointIndex);
+            }
+            EventSink current = sink;
+            if (current != null) {
+                current.onPointExitWithSelf(pointIndex, self);
+            }
+        } catch (Throwable ignored) {
+            // из чужого метода исключения не выпускаем
         }
     }
 
