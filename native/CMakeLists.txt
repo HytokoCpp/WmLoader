@@ -26,8 +26,10 @@ add_library(wmloader SHARED
   src/wml_internal.cpp
   src/meta/wmta2.cpp
   src/abi/signature.cpp
+  src/abi/layout.cpp
   src/abi/call.cpp
   src/mod/loader.cpp
+  src/mod/deps.cpp
   src/ring/ring.cpp
   src/event/bus.cpp
   src/host/api.cpp

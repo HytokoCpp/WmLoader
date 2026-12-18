@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
 // SPDX-License-Identifier: LicenseRef-WmLoader-1.0
 
 // Строгая проверка `.wmMeta` (WMTA/2) в тестах (отчёт WMLO-5, §4.1 T3, §4.5).

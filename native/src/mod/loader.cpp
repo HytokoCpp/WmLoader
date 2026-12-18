@@ -1,5 +1,7 @@
 #include "mod/loader.h"
 
+#include "ring/ring.h"
+
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -16,6 +18,8 @@
 #include <sstream>
 
 #include "abi/signature.h"
+#include "event/bus.h"
+#include "mod/deps.h"
 #include "wmloader/wml_api.h"
 
 namespace fs = std::filesystem;
@@ -377,6 +381,16 @@ ModEntry* findModByPackage(const std::string& package) {
     return nullptr;
 }
 
+const MetaType* findTypeAnywhere(const std::string& fqn) {
+    for (const auto& mod : registry().mods) {
+        if (const MetaType* type = mod->meta.findType(fqn)) return type;
+    }
+    for (const DepEntry& dep : registry().deps) {
+        if (const MetaType* type = dep.meta.findType(fqn)) return type;
+    }
+    return nullptr;
+}
+
 ModEntry* findModBySymbol(const std::string& symbol) {
     // wm$<pkg>$<Type>$<member> — пакет это второй сегмент.
     if (symbol.rfind("wm$", 0) != 0) return nullptr;
@@ -425,7 +439,8 @@ int32_t callPlain(void* fn) {
 }
 
 int32_t callExport(const char* symbol, const char* signature, const int64_t* args,
-                   int32_t argc, int64_t* outValue, void* outBuffer, int64_t outCapacity) {
+                   int32_t argc, int64_t* outWords, int32_t outWordCount, void* outBuffer,
+                   int64_t outCapacity) {
     if (symbol == nullptr || symbol[0] == '\0') {
         return fail(WML_ERR_INVALID, "wml_call: пустой символ");
     }
@@ -496,9 +511,12 @@ int32_t callExport(const char* symbol, const char* signature, const int64_t* arg
     }
     for (int32_t i = 0; i < argc; ++i) words.push_back(static_cast<std::uint64_t>(args[i]));
 
-    std::uint64_t value = 0;
-    int32_t rc = invokePlanned(fn, plan, words.data(), words.size(), &value);
-    if (rc == WML_OK && outValue != nullptr) *outValue = static_cast<int64_t>(value);
+    std::uint64_t value[2] = {0, 0};
+    int32_t rc = invokePlanned(fn, plan, words.data(), words.size(), value);
+    if (rc == WML_OK && outWords != nullptr) {
+        outWords[0] = static_cast<int64_t>(value[0]);
+        if (outWordCount >= 2) outWords[1] = static_cast<int64_t>(value[1]);
+    }
     if (rc == WML_OK) {
         // Ошибки рантайма мода — в его last_error (как wrkmine host).
         if (void* errorFn = resolveSymbol(*mod, "wm$rt$last_error")) {
@@ -763,7 +781,21 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
         }
     }
 
+    // Зависимости: резолв из store, проверка abi/binary/symbols и явная загрузка
+    // библиотек ДО потребителей (а не «dyld сам подтянет по LC_LOAD_DYLIB»).
+    std::vector<std::string> packagesInSet;
+    for (ModEntry* mod : order) packagesInSet.push_back(mod->meta.packageName);
+    int32_t depRc = resolveDependencies(packagesInSet);
+    if (depRc != WML_OK) {
+        for (ModEntry* mod : order) {
+            if (mod->meta.resolved.empty()) continue;
+            mod->status = WML_MOD_FAILED;
+            mod->reason = "зависимости не разрешены (wml_dep_get)";
+        }
+    }
+
     for (ModEntry* mod : order) {
+        if (mod->status == WML_MOD_FAILED) continue;
         void* handle = dlopen(mod->libPath.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (handle == nullptr) {
             const char* reason = dlerror();
@@ -781,7 +813,9 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
         void* init = resolveSymbol(*mod, initSymbol);
         int32_t initRc = WML_OK;
         if (init != nullptr) {
+            setCurrentOwner(mod);
             initRc = callPlain(init);
+            setCurrentOwner(nullptr);
             mod->inited = true;
         } else {
             log(LogLevel::Warn, "мод " + mod->id + ": нет " + initSymbol +
@@ -827,6 +861,112 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
     if (loadedCount == 0) {
         return fail(WML_ERR_DEPENDENCY, "ни один мод не загрузился");
     }
+    return WML_OK;
+}
+
+namespace {
+
+// Символы wm_init/wm_unload для мода (имя мода из WMTA/3, иначе — из имени файла).
+std::string entrySymbol(const ModEntry& mod, const char* member) {
+    const std::string modName =
+        mod.meta.hasModName() ? mod.meta.modName : fileStem(mod.meta.library);
+    return "wm$" + mod.meta.packageName + "$" + modName + "$" + member;
+}
+
+}  // namespace
+
+int32_t reloadMod(const std::string& modId) {
+    Registry& reg = registry();
+    ModEntry* target = nullptr;
+    for (auto& mod : reg.mods) {
+        if (mod->id == modId) target = mod.get();
+    }
+    if (target == nullptr) {
+        return fail(WML_ERR_INVALID, "мод `" + modId + "` не найден в реестре");
+    }
+    if (target->handle == nullptr) {
+        return fail(WML_ERR_STATE, "мод `" + modId + "` не загружен");
+    }
+    // Зависимые моды перезагружать нельзя по одному: их символы указывают в старый образ.
+    for (const auto& other : reg.mods) {
+        if (other.get() == target || other->handle == nullptr) continue;
+        for (const auto& requirement : other->meta.requiresList) {
+            if (requirement.first == target->meta.packageName) {
+                return fail(WML_ERR_DEPENDENCY, "от `" + modId + "` зависит мод " + other->id +
+                                                    " — перезагрузите набор целиком");
+            }
+        }
+    }
+
+    log(LogLevel::Info, "перезагрузка мода " + modId + ": выгрузка");
+    if (void* unload = resolveSymbol(*target, entrySymbol(*target, "wm_unload"))) {
+        callPlain(unload);
+    }
+    clearSubscribersOwnedBy(target);
+    target->selves.clear();
+    target->symbols.clear();
+    if (dlclose(target->handle) != 0) {
+        log(LogLevel::Warn, "dlclose при перезагрузке " + modId + " не удался");
+    }
+    target->handle = nullptr;
+    target->inited = false;
+    target->status = WML_MOD_UNLOADED;
+
+    // Пересборка, если мод из исходников (иначе берём готовые артефакты).
+    std::string metaPath = target->metaPath;
+    std::string libPath = target->libPath;
+    if (target->fromSource) {
+        std::string outDir = pathJoin(reg.cacheRoot, target->id);
+        BuildResult result = runCompiler(reg, target->dir, outDir, false, false);
+        target->buildMs = result.elapsedMs;
+        if (result.exitCode != 0) {
+            target->status = WML_MOD_FAILED;
+            target->reason = "пересборка: код " + std::to_string(result.exitCode);
+            return fail(WML_ERR_BUILD, target->reason + "\n" + result.output);
+        }
+        findArtifacts(outDir, metaPath, libPath);
+    }
+    Meta fresh;
+    std::string error;
+    if (!readMeta(metaPath, fresh, error)) {
+        target->status = WML_MOD_FAILED;
+        target->reason = error;
+        return fail(WML_ERR_META, error);
+    }
+    bool usedCompat = false;
+    if (!verifyBinaryHash(fresh, libPath, usedCompat, error)) {
+        target->status = WML_MOD_FAILED;
+        target->reason = error;
+        return fail(WML_ERR_ABI, error);
+    }
+    void* handle = dlopen(libPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        const char* reason = dlerror();
+        target->status = WML_MOD_FAILED;
+        target->reason = std::string("dlopen: ") + (reason != nullptr ? reason : "неизвестно");
+        return fail(WML_ERR_IO, target->reason);
+    }
+    target->handle = handle;
+    target->meta = fresh;
+    target->metaPath = metaPath;
+    target->libPath = libPath;
+    if (void* init = resolveSymbol(*target, entrySymbol(*target, "wm_init"))) {
+        setCurrentOwner(target);
+        callPlain(init);
+        setCurrentOwner(nullptr);
+        target->inited = true;
+    }
+    target->status = WML_MOD_LOADED;
+    // Новая генерация: подписчики Java должны сбросить указатели на мод.
+    std::uint64_t generation = Ring::instance().generation() + 1;
+    Ring::instance().setGeneration(generation);
+    if (Ring::instance().alive()) {
+        std::uint8_t* ctrl = const_cast<std::uint8_t*>(Ring::instance().base());
+        __atomic_store_n(reinterpret_cast<std::uint64_t*>(ctrl + 0x30), generation,
+                         __ATOMIC_RELEASE);
+    }
+    log(LogLevel::Info, "мод " + modId + " перезагружен, generation=" +
+                            std::to_string(generation));
     return WML_OK;
 }
 

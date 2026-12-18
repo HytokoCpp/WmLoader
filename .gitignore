@@ -26,6 +26,10 @@ wmloader.json
 logs/
 cmake/local-paths.cmake
 
+# Сгенерированные кеши нативных тестов (в них пишутся абсолютные пути машины)
+**/.wmloader-cache/
+*.wml
+
 # macOS
 .DS_Store
 

@@ -1,0 +1,22 @@
+pkg com.wml.evt
+
+use org.wmloader.api 1.0 -> Wm
+
+mod EvtMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    requires org.wmloader.api 1.0
+
+    mount com.wml.evt/Watch as watch
+
+    on load register
+    on unload unregister
+
+    fun register() -> void !io {
+        Wm.registerEvent(1001, "org.wmloader.api/GameEvent")
+        Wm.subscribe(1001, 10, watch.handle)
+        Wm.log(1, "evtmod: подписка на 1001")
+    }
+
+    fun unregister() -> void !io {
+        Wm.unsubscribe(1001, watch.handle)
+    }
+}

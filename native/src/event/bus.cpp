@@ -1,6 +1,8 @@
 #include "event/bus.h"
 
 #include <algorithm>
+#include <cstring>
+#include <map>
 
 #include "wml_internal.h"
 #include "wmloader/wml_api.h"
@@ -10,6 +12,7 @@ namespace wml {
 namespace {
 std::vector<Subscriber> gSubscribers;
 std::uint64_t gOrder = 0;
+const void* gCurrentOwner = nullptr;
 }  // namespace
 
 int32_t subscribe(std::int32_t eventId, std::int32_t prio, void* fn, void* ctx) {
@@ -24,6 +27,7 @@ int32_t subscribe(std::int32_t eventId, std::int32_t prio, void* fn, void* ctx) 
     subscriber.prio = prio;
     subscriber.fn = fn;
     subscriber.ctx = ctx;
+    subscriber.owner = gCurrentOwner;
     subscriber.order = ++gOrder;
     gSubscribers.push_back(subscriber);
     std::stable_sort(gSubscribers.begin(), gSubscribers.end(),
@@ -44,7 +48,8 @@ int32_t unsubscribe(std::int32_t eventId, void* fn, void* ctx) {
     return WML_ERR_INVALID;
 }
 
-int32_t dispatch(std::int32_t eventId, void* eventPtr, std::int32_t* outCancelled) {
+int32_t dispatch(std::int32_t eventId, void* eventPtr, std::int32_t* outCancelled,
+                 std::int64_t cancelFieldOffset, bool stopOnCancel) {
     if (outCancelled != nullptr) *outCancelled = 0;
     // Копия списка: обработчик может зарегистрировать/снять подписку во время вызова.
     std::vector<Subscriber> snapshot;
@@ -57,12 +62,52 @@ int32_t dispatch(std::int32_t eventId, void* eventPtr, std::int32_t* outCancelle
         auto target = reinterpret_cast<void (*)(void*, void*)>(subscriber.fn);
         target(subscriber.ctx, eventPtr);
         ++handled;
+        if (stopOnCancel && eventPtr != nullptr && cancelFieldOffset >= 0) {
+            std::int32_t flag = 0;
+            std::memcpy(&flag, static_cast<std::uint8_t*>(eventPtr) + cancelFieldOffset, 4);
+            if (flag != 0) {
+                if (outCancelled != nullptr) *outCancelled = 1;
+                break;
+            }
+        }
     }
     return handled;
 }
 
 std::size_t subscriberCount() { return gSubscribers.size(); }
 
+namespace {
+std::map<std::int32_t, std::string> gEventTypes;
+}  // namespace
+
+int32_t registerEventType(std::int32_t eventId, const std::string& typeFqn) {
+    if (eventId <= 0 || typeFqn.empty()) return WML_ERR_INVALID;
+    auto found = gEventTypes.find(eventId);
+    if (found != gEventTypes.end() && found->second != typeFqn) {
+        return fail(WML_ERR_EXISTS, "для события " + std::to_string(eventId) +
+                                        " уже объявлен тип " + found->second);
+    }
+    gEventTypes[eventId] = typeFqn;
+    return WML_OK;
+}
+
+const std::string* eventTypeFqn(std::int32_t eventId) {
+    auto found = gEventTypes.find(eventId);
+    return found == gEventTypes.end() ? nullptr : &found->second;
+}
+
 void clearSubscribers() { gSubscribers.clear(); }
+
+void setCurrentOwner(const void* owner) { gCurrentOwner = owner; }
+
+void clearSubscribersOwnedBy(const void* owner) {
+    for (auto it = gSubscribers.begin(); it != gSubscribers.end();) {
+        if (it->owner == owner) {
+            it = gSubscribers.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
 
 }  // namespace wml

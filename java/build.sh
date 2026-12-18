@@ -56,14 +56,13 @@ Main-Class: net.wmloader.bootstrap.WmBootstrap
 Implementation-Title: WmLoader
 EOF
 
-"$JAVA_HOME/bin/jar" --create --file wmloader.jar --manifest "$OUT/MANIFEST.MF" -C "$OUT/main" .
+# перенос ASM в net.wmloader.shaded.asm: агент не должен зависеть от чужого ASM на класспуте игры
+rm -rf "$OUT/shade"
+mkdir -p "$OUT/shade"
+"$JAVA_HOME/bin/javac" --release 25 -encoding UTF-8 -cp "$CP" -d "$OUT/build-tools" build-tools/Shade.java
+"$JAVA_HOME/bin/java" -cp "$OUT/build-tools:$CP" Shade "$OUT/agent" "$OUT/main" "$ASM_DIR"/*.jar
 
-# агент обязан быть самодостаточным: -javaagent-архив попадает в classpath игры,
-# но без ASM трансформер не поднимется. ASM вкладывается без META-INF.
-cp -R "$OUT/main/." "$OUT/agent/"
-for jar in "$ASM_DIR"/*.jar; do
-    (cd "$OUT/agent" && unzip -q -o "$jar" -x 'META-INF/*' 'module-info.class')
-done
+"$JAVA_HOME/bin/jar" --create --file wmloader.jar --manifest "$OUT/MANIFEST.MF" -C "$OUT/agent" .
 "$JAVA_HOME/bin/jar" --create --file wmloader-agent.jar --manifest "$OUT/MANIFEST.MF" -C "$OUT/agent" .
 
 echo "build: готово"

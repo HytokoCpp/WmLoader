@@ -1,6 +1,6 @@
 pkg org.wmloader.examples
 
-// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
 // SPDX-License-Identifier: LicenseRef-WmLoader-1.0
 
 // Полезная нагрузка тика. Поля — то, что загрузчик кладёт в событие `WML_KIND_TICK`;

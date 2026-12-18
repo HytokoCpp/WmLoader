@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+# SPDX-FileCopyrightText: 2026 Hytoko_cpp
 # SPDX-License-Identifier: LicenseRef-WmLoader-1.0
 
 # Компилятор модов WrkMine: путь, версия, stdlib.

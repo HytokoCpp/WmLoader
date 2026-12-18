@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+<!-- SPDX-FileCopyrightText: 2026 Hytoko_cpp
      SPDX-License-Identifier: LicenseRef-WmLoader-1.0 -->
 
 # ASM 9.11.1 (вендоренный офлайн-комплект)
