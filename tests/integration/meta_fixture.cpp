@@ -7,9 +7,10 @@
 // (magic, u16 format, u16 compiler, u32 flags, str target, str library, abi, binary,
 // 9 таблиц, трейлер abi_hash) и его испорченные варианты.
 //
-// usage: wmlo_meta_fixture <valid|valid2|magic|format|trailer|truncate:N> <out.wmMeta>
-//   valid  — WMTA/3 (имя мода в шапке, compiler 1.0)
+// usage: wmlo_meta_fixture <valid|valid2|magic|format|trailer|extrab|flags0|truncate:N> <out.wmMeta>
+//   valid  — WMTA/3 (имя мода в шапке, compiler 1.0, flags с битом aggregates-by-pointer)
 //   valid2 — WMTA/2 (формат до появления имени мода)
+//   extrab — лишние байты после трейлера; flags0 — убрать бит aggregates-by-pointer
 
 #include <cstdint>
 #include <cstdio>
@@ -50,8 +51,8 @@ const std::uint8_t kBinary[32] = {0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07, 0x18
 std::string buildValid(bool withModName) {
     std::string out = "WMTA";
     putU16(out, withModName ? 3 : 2);                  // format: 3 — с именем мода
-    putU16(out, withModName ? (1 << 8) : 4);           // compiler major.minor
-    putU32(out, 0);                                    // flags
+    putU16(out, withModName ? (1 << 8) | 1 : 4);       // compiler major.minor
+    putU32(out, withModName ? 1u : 0u);                // flags: бит 0 — aggregates-by-pointer
     putStr(out, "aarch64-apple-darwin27.2.0");         // target
     putStr(out, "libFixtureMod.dylib");                 // library
     if (withModName) putStr(out, "FixtureMod");        // mod
@@ -145,6 +146,13 @@ int main(int argc, char** argv) {
     } else if (mode == "format") {
         data[4] = static_cast<char>(99);
         data[5] = static_cast<char>(0);
+    } else if (mode == "extrab") {
+        data += std::string(4, '\x7f');                 // лишние байты после трейлера
+    } else if (mode == "flags0") {
+        data[8] = static_cast<char>(0);                  // u32 flags = 0 (бит ABI снят)
+        data[9] = static_cast<char>(0);
+        data[10] = static_cast<char>(0);
+        data[11] = static_cast<char>(0);
     } else if (mode == "trailer") {
         data[data.size() - 1] = static_cast<char>(data[data.size() - 1] ^ 0xFF);
     } else if (mode.rfind("truncate:", 0) == 0) {

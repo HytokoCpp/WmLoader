@@ -139,14 +139,23 @@ int main(int argc, char** argv) {
     }
     const std::uint16_t compiler = reader.u16();
     const std::uint32_t flags = reader.u32();
+    const std::size_t offsetTarget = reader.pos;
     const std::string target = reader.str();
+    const std::size_t offsetLibrary = reader.pos;
     const std::string library = reader.str();
     std::string modName;
-    if (format >= 3) modName = reader.str();
+    std::size_t offsetMod = 0;
+    if (format >= 3) {
+        offsetMod = reader.pos;
+        modName = reader.str();
+    }
+    const std::size_t offsetAbi = reader.pos;
     std::uint8_t abi[32] = {0};
     std::uint8_t binary[32] = {0};
     reader.hash(abi);
+    const std::size_t offsetBinary = reader.pos;
     reader.hash(binary);
+    const std::size_t offsetTables = reader.pos;
 
     // table 1: packages
     std::uint32_t packages = 0;
@@ -267,6 +276,18 @@ int main(int argc, char** argv) {
     std::printf("compiler=%u.%u\n", static_cast<unsigned>(compiler >> 8),
                 static_cast<unsigned>(compiler & 0xFF));
     std::printf("flags=%u\n", flags);
+    // Бит 0 — агрегаты передаются указателем; без него мод собирали до ABI v1.1.0
+    // и вызывать его по текущему контракту нельзя.
+    std::printf("aggregates_by_pointer=%s\n", (flags & 1u) != 0 ? "yes" : "no");
+    if (format == 2) {
+        std::printf("warning=WMTA/2: формат до имени мода в шапке, читается для старых сборок\n");
+    }
+    std::printf("offset.target=%zu\n", offsetTarget);
+    std::printf("offset.library=%zu\n", offsetLibrary);
+    if (format >= 3) std::printf("offset.mod=%zu\n", offsetMod);
+    std::printf("offset.abi=%zu\n", offsetAbi);
+    std::printf("offset.binary=%zu\n", offsetBinary);
+    std::printf("offset.tables=%zu\n", offsetTables);
     std::printf("target=%s\n", target.c_str());
     std::printf("library=%s\n", library.c_str());
     if (format >= 3) std::printf("mod=%s\n", modName.c_str());
@@ -280,5 +301,11 @@ int main(int argc, char** argv) {
     std::printf("resolved=%u\n", resolvedCount);
     std::printf("size=%zu\n", reader.size);
     std::printf("trailer=ok\n");
+
+    if (format >= 3 && (flags & 1u) == 0) {
+        std::printf("WM4001: flags=0x%x без бита aggregates-by-pointer (мод собран до ABI v1.1.0)\n",
+                    flags);
+        return 1;
+    }
     return 0;
 }

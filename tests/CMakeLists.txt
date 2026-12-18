@@ -65,3 +65,27 @@ if(TARGET wmloader)
   set_tests_properties(integration.example PROPERTIES
     LABELS "integration" TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
+
+# Сверка BLAKE3 с официальными векторами WrkMine: обе вендоренные реализации сразу.
+set(WMLO_BLAKE3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native/third_party/blake3")
+set(WMLO_WRKMINE_BLAKE3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native/third_party/wrkmine_blake3")
+set(WMLOADER_BLAKE3_VECTORS "${WMLOADER_WRKMINE_ROOT}/tests/vectors/blake3-test-vectors.txt"
+    CACHE FILEPATH "Файл официальных векторов BLAKE3 (WrkMine)")
+
+if(EXISTS "${WMLO_BLAKE3_DIR}/blake3.c" AND EXISTS "${WMLO_WRKMINE_BLAKE3_DIR}/blake3.cpp")
+  add_executable(wmlo_blake3_vectors integration/blake3_vectors.cpp
+    ${WMLO_BLAKE3_DIR}/blake3.c
+    ${WMLO_BLAKE3_DIR}/blake3_dispatch.c
+    ${WMLO_BLAKE3_DIR}/blake3_portable.c
+    ${WMLO_WRKMINE_BLAKE3_DIR}/blake3.cpp)
+  target_include_directories(wmlo_blake3_vectors PRIVATE ${WMLO_BLAKE3_DIR})
+  target_compile_definitions(wmlo_blake3_vectors PRIVATE
+    BLAKE3_USE_NEON=0 BLAKE3_NO_SSE2 BLAKE3_NO_SSE41 BLAKE3_NO_AVX2 BLAKE3_NO_AVX512)
+  if(EXISTS "${WMLOADER_BLAKE3_VECTORS}")
+    add_test(NAME integration.blake3
+             COMMAND wmlo_blake3_vectors "${WMLOADER_BLAKE3_VECTORS}")
+    set_tests_properties(integration.blake3 PROPERTIES LABELS "integration" TIMEOUT 300)
+  else()
+    message(STATUS "wmloader: векторы BLAKE3 не найдены (${WMLOADER_BLAKE3_VECTORS}) — тест пропущен")
+  endif()
+endif()

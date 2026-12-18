@@ -59,7 +59,7 @@ else
 fi
 
 echo
-echo "== мета старого формата WMTA/2 тоже принимается"
+echo "== мета старого формата WMTA/2 тоже принимается (см. предупреждение ниже)"
 "$fixture" valid2 "$dir/valid2.wmMeta" >/dev/null || bad "генератор фикстуры valid2"
 if out=$("$checker" "$dir/valid2.wmMeta" 2>&1); then
     if printf '%s\n' "$out" | grep -q '^format=WMTA/2$' &&
@@ -74,7 +74,7 @@ fi
 
 echo
 echo "== испорченные меты отвергаются с кодом WM4001"
-for mode in magic format trailer; do
+for mode in magic format trailer extrab flags0; do
     file="$dir/$mode.wmMeta"
     "$fixture" "$mode" "$file" >/dev/null || bad "генератор фикстуры $mode"
     out=$("$checker" "$file" 2>&1)
@@ -85,6 +85,28 @@ for mode in magic format trailer; do
         bad "$mode не отвергнут" "rc=$rc" "$out"
     fi
 done
+
+echo
+echo "== устаревший ABI отвергается по флагу aggregates-by-pointer"
+out=$("$checker" "$dir/flags0.wmMeta" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'aggregates-by-pointer'; then
+    ok "flags без бита aggregates-by-pointer → отказ"
+else
+    bad "мета без бита aggregates-by-pointer принята" "rc=$rc" "$out"
+fi
+
+echo
+echo "== WMTA/2 читается с предупреждением"
+if out=$("$checker" "$dir/valid2.wmMeta" 2>&1); then
+    if printf '%s\n' "$out" | grep -q '^warning=WMTA/2'; then
+        ok "WMTA/2: разобран, предупреждение о старом формате есть"
+    else
+        bad "WMTA/2: нет предупреждения" "$out"
+    fi
+else
+    bad "WMTA/2 отвергнут" "$out"
+fi
 
 echo
 echo "== усечённые меты отвергаются на любой длине"

@@ -149,6 +149,26 @@ if ours=$("$meta_check" "$meta" 2>&1); then
     else
         bad "трейлер не проверен" "$ours"
     fi
+    # Смещения сверяем независимо от парсера: берём байты по вычисленному смещению
+    # системным od и сравниваем с тем, что напечатал парсер.
+    offset_abi=$(printf '%s\n' "$ours" | sed -n 's/^offset\.abi=//p')
+    offset_bin=$(printf '%s\n' "$ours" | sed -n 's/^offset\.binary=//p')
+    abi_hex=$(printf '%s\n' "$ours" | sed -n 's/^abi=//p')
+    bin_hex=$(printf '%s\n' "$ours" | sed -n 's/^binary=//p')
+    file_abi=$(od -An -tx1 -j "${offset_abi:-0}" -N 32 "$meta" | tr -d ' \n')
+    file_bin=$(od -An -tx1 -j "${offset_bin:-0}" -N 32 "$meta" | tr -d ' \n')
+    if [ -n "$offset_abi" ] && [ "$file_abi" = "$abi_hex" ] && [ "$file_bin" = "$bin_hex" ]; then
+        ok "смещения шапки: abi@$offset_abi, binary@$offset_bin совпали с байтами файла"
+    else
+        bad "смещения шапки не совпали с байтами файла" \
+            "abi@${offset_abi:-?} файл=$file_abi парсер=$abi_hex" \
+            "binary@${offset_bin:-?} файл=$file_bin парсер=$bin_hex"
+    fi
+    if printf '%s\n' "$ours" | grep -q '^aggregates_by_pointer=yes$'; then
+        ok "флаг ABI: агрегаты передаются указателем"
+    else
+        bad "в мете нет бита aggregates-by-pointer" "$ours"
+    fi
     our_abi=$(printf '%s\n' "$ours" | sed -n 's/^abi=//p')
     if dump=$("$wrkmine" meta --dump "$meta" 2>&1); then
         their_abi=$(printf '%s\n' "$dump" | sed -n 's/.*abi blake3:\([0-9a-f]*\).*/\1/p' | head -1)
