@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Hytoko_cpp
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
+#
+# Запрет следов сторонних ассистентов в истории: сообщение коммита не должно содержать
+# упоминаний Capy и трейлеров Co-authored-by на бота. Атрибуция должна быть только у автора.
+set -u
+
+message_file="${1:-}"
+if [ -z "$message_file" ] || [ ! -f "$message_file" ]; then
+    echo "commit-msg: не передан файл сообщения" >&2
+    exit 2
+fi
+
+if grep -qiE 'capy|co-authored-by:[[:space:]]*capy' "$message_file"; then
+    echo "commit-msg: в сообщении есть упоминание Capy или трейлер Co-authored-by на бота." >&2
+    echo "            Уберите его: история репозитория должна содержать только автора-человека." >&2
+    grep -niE 'capy|co-authored-by' "$message_file" | sed 's/^/            /' >&2
+    exit 1
+fi
+
+exit 0
