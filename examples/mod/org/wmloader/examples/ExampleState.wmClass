@@ -1,7 +1,7 @@
 pkg org.wmloader.examples
 
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 // Состояние примера: счётчик тиков и порог, после которого пишем в лог.
 class ExampleState {

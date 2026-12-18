@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 // Интеграционный харнесс C-ABI (отчёт WMLO-5, §4.1: T8 — символы, T9 — раскладка агрегатов).
 //

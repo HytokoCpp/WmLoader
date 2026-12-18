@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
-# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 # Компилятор модов WrkMine: путь, версия, stdlib.
 #
