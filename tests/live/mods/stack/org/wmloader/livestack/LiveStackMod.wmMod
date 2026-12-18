@@ -1,0 +1,25 @@
+pkg org.wmloader.livestack
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Отрицательный тест: мод уходит в бесконечную рекурсию прямо в wm_init и получает
+// переполнение стека (SIGSEGV от сторожевой страницы). Игра обязана это пережить.
+mod LiveStackMod 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.livestack/StackState as state
+
+    on load activate
+    on unload deactivate
+
+    fun activate() -> void !io {
+        note("livestack: ухожу в бесконечную рекурсию из wm_init")
+        val total = state.deep(0)
+        note("livestack: неожиданно вернулся, total={total}")
+    }
+
+    fun deactivate() -> void !io {
+        note("livestack: выгружен")
+    }
+}

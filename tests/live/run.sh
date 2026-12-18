@@ -8,6 +8,7 @@
 #   WM_LIVE_MODE=broken-hash bash tests/live/run.sh   # отказ битого binary_hash
 #   WM_LIVE_MODE=crash-init  bash tests/live/run.sh   # мод падает в wm_init (SIGSEGV)
 #   WM_LIVE_MODE=crash-abort  bash tests/live/run.sh  # мод падает в wm_init (SIGABRT)
+#   WM_LIVE_MODE=stack-overflow bash tests/live/run.sh # мод переполняет стек в wm_init
 #   WM_LIVE_MODE=both        bash tests/live/run.sh   # битый хеш + падение + рабочий мод
 #   bash tests/live/run.sh --with-window          # клиент с окном (нужно разрешение владельца машины)
 #
@@ -48,8 +49,8 @@ done
 
 MODE="${WM_LIVE_MODE:-server}"
 case "$MODE" in
-    server|positive|content|broken-hash|crash-init|crash-abort|no-fault|both) ;;
-    *) echo "run.sh: неизвестный WM_LIVE_MODE=$MODE (server|positive|content|broken-hash|crash-init|crash-abort|no-fault|both)" >&2; exit 2 ;;
+    server|positive|content|broken-hash|crash-init|crash-abort|no-fault|stack-overflow|both) ;;
+    *) echo "run.sh: неизвестный WM_LIVE_MODE=$MODE (server|positive|content|broken-hash|crash-init|crash-abort|no-fault|stack-overflow|both)" >&2; exit 2 ;;
 esac
 if [ "$MODE" = "positive" ] && [ "$WITH_WINDOW" = 0 ]; then
     echo "run.sh: режим positive открывает окно — запускайте его как 'bash tests/live/run.sh --with-window'" >&2
@@ -107,7 +108,7 @@ fi
 # ── --all: прогон всех режимов подряд и таблица итогов ────────────────────────
 # Эту форму дёргают check-all и CI: один код возврата на всё, построчный лог на режим.
 if [ "$RUN_ALL" = 1 ]; then
-    ALL_MODES="server content broken-hash crash-init crash-abort no-fault both"
+    ALL_MODES="server content broken-hash crash-init crash-abort stack-overflow no-fault both"
     printf '%-14s %5s %5s %5s  %s\n' "режим" "PASS" "FAIL" "код" "лог"
     ALL_FAILED=0
     ALL_CHILD=""
@@ -157,15 +158,22 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+LOCK_WAIT="${WM_LOCK_WAIT:-600}"
+waited=0
+while ! mkdir "$LOCK_DIR" 2>/dev/null; do
     other="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
-    if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
-        echo "run.sh: уже идёт прогон (pid $other, lock $LOCK_DIR) — второй запуск не начинаю" >&2
-        exit 2
+    if [ -z "$other" ] || ! kill -0 "$other" 2>/dev/null; then
+        rm -rf "$LOCK_DIR"   # хвост от убитого прогона
+        continue
     fi
-    rm -rf "$LOCK_DIR"
-    mkdir "$LOCK_DIR" || { echo "run.sh: не создан lock $LOCK_DIR" >&2; exit 2; }
-fi
+    [ "$waited" -eq 0 ] && echo "run.sh: идёт другой прогон (pid $other) — жду освобождения lock до ${LOCK_WAIT} с"
+    [ "$waited" -ge "$LOCK_WAIT" ] && {
+        echo "run.sh: lock $LOCK_DIR держит pid $other уже ${LOCK_WAIT} с — прогон не начат" >&2
+        exit 2
+    }
+    sleep 2
+    waited=$((waited + 2))
+done
 echo $$ > "$LOCK_DIR/pid"
 
 say() { printf '%s\n' "$*"; }
@@ -209,14 +217,51 @@ fi
 export WRKMINE_STDLIB
 
 # ── Клиент игры ────────────────────────────────────────────────────────────────
-MC_BASE="${WM_MC_BASE:-$HOME/Library/Application Support/minecraft}"
-VERSION_ID="${WM_MC_VERSION:-26.3-mcp}"
-CLIENT_JAR="${WM_MC_CLIENT_JAR:-$MC_BASE/versions/$VERSION_ID/$VERSION_ID.jar}"
-VERSION_JSON="${WM_MC_VERSION_JSON:-$MC_BASE/versions/$VERSION_ID/$VERSION_ID.json}"
-LIBRARIES="${WM_MC_LIBRARIES:-$MC_BASE/libraries}"
-[ -f "$CLIENT_JAR" ] || precondition_fail "нет client.jar: $CLIENT_JAR (задайте WM_MC_CLIENT_JAR)"
-[ -f "$VERSION_JSON" ] || precondition_fail "нет version json: $VERSION_JSON"
-[ -d "$LIBRARIES" ] || precondition_fail "нет каталога библиотек: $LIBRARIES"
+# Источник игры: официальная ванильная установка. Порядок поиска —
+#   1) WM_LIVE_GAME (явный путь к client.jar);
+#   2) runtime/26.3/ в проекте (его готовит tools/fetch-vanilla.sh);
+#   3) модифицированная сборка 26.3-mcp — ТОЛЬКО при WM_LIVE_MODIFIED=1, с предупреждением.
+# Тихого отката на чужую сборку нет: без ванильной установки прогон не начинается.
+VANILLA_ROOT="$ROOT/runtime/26.3"
+MODIFIED_ROOT="${WM_MODIFIED_ROOT:-$HOME/Library/Application Support/minecraft/versions/26.3-mcp}"
+GAME_SOURCE=""
+
+if [ -n "${WM_LIVE_GAME:-}" ]; then
+    CLIENT_JAR="$WM_LIVE_GAME"
+    GAME_ROOT="$(cd "$(dirname "$CLIENT_JAR")" 2>/dev/null && pwd || true)"
+    GAME_SOURCE="WM_LIVE_GAME"
+elif [ -f "$VANILLA_ROOT/client.jar" ]; then
+    CLIENT_JAR="$VANILLA_ROOT/client.jar"
+    GAME_ROOT="$VANILLA_ROOT"
+    GAME_SOURCE="ванильная установка runtime/26.3"
+elif [ "${WM_LIVE_MODIFIED:-0}" = "1" ] && [ -f "$MODIFIED_ROOT/26.3-mcp.jar" ]; then
+    CLIENT_JAR="$MODIFIED_ROOT/26.3-mcp.jar"
+    GAME_ROOT="$MODIFIED_ROOT"
+    GAME_SOURCE="модифицированная сборка 26.3-mcp (WM_LIVE_MODIFIED=1)"
+    say "ВНИМАНИЕ: играю на модифицированной сборке 26.3-mcp — это не приёмка на чистой ванили"
+    log "WARN modified build: $CLIENT_JAR"
+else
+    precondition_fail "нет официального клиента 26.3: запусти tools/fetch-vanilla.sh (ожидается $VANILLA_ROOT/client.jar)"
+fi
+[ -f "$CLIENT_JAR" ] || precondition_fail "нет client.jar: $CLIENT_JAR"
+
+VERSION_JSON="${WM_MC_VERSION_JSON:-}"
+if [ -z "$VERSION_JSON" ]; then
+    for candidate in "$GAME_ROOT/$(basename "$CLIENT_JAR" .jar).json" "$GAME_ROOT/26.3.json" \
+                     "$MODIFIED_ROOT/26.3-mcp.json"; do
+        [ -f "$candidate" ] && VERSION_JSON="$candidate" && break
+    done
+fi
+[ -f "$VERSION_JSON" ] || precondition_fail "нет version json для $CLIENT_JAR (задайте WM_MC_VERSION_JSON)"
+VERSION_ID="${WM_MC_VERSION:-$(basename "$VERSION_JSON" .json)}"
+
+LIBRARIES="${WM_MC_LIBRARIES:-}"
+if [ -z "$LIBRARIES" ]; then
+    for candidate in "$GAME_ROOT/libraries" "$(dirname "$MODIFIED_ROOT")/../libraries"; do
+        [ -d "$candidate" ] && LIBRARIES="$candidate" && break
+    done
+fi
+[ -d "$LIBRARIES" ] || precondition_fail "нет каталога библиотек Minecraft (задайте WM_MC_LIBRARIES)"
 
 CLASSPATH="$(python3 "$SCRIPT_DIR/classpath.py" "$VERSION_JSON" "$LIBRARIES" --format=classpath)"
 [ -n "$CLASSPATH" ] || precondition_fail "classpath из $VERSION_JSON пуст"
@@ -225,8 +270,8 @@ ASSET_INDEX="${WM_ASSET_INDEX:-$(python3 "$SCRIPT_DIR/classpath.py" "$VERSION_JS
 ASSET_INDEX="${ASSET_INDEX:-34}"
 
 ASSETS=""
-for candidate in "${WM_ASSETS_DIR:-}" "$HOME/Library/Application Support/PrismLauncher/assets" \
-                 "$MC_BASE/assets"; do
+for candidate in "${WM_ASSETS_DIR:-}" "$GAME_ROOT/assets" \
+                 "$HOME/Library/Application Support/PrismLauncher/assets"; do
     if [ -n "$candidate" ] && [ -f "$candidate/indexes/$ASSET_INDEX.json" ]; then
         ASSETS="$candidate"
         break
@@ -237,7 +282,8 @@ done
 
 say "== WmLoader live: режим $MODE =="
 say "java    $JAVA_VERSION"
-say "клиент  $CLIENT_JAR"
+say "игра    $CLIENT_JAR"
+say "источник $GAME_SOURCE"
 say "ассеты  $ASSETS (индекс $ASSET_INDEX)"
 say "моды    $SCRIPT_DIR/mods"
 log "mode=$MODE java=$JAVA_VERSION client=$CLIENT_JAR assets=$ASSETS index=$ASSET_INDEX"
@@ -295,7 +341,8 @@ build_mod tick
 case "$MODE" in
     broken-hash) build_mod broken ;;
     crash-init|no-fault) build_mod crash ;;
-    crash-abort) build_mod abort ;;
+    crash-abort)   build_mod abort ;;
+    stack-overflow) build_mod stack ;;
     both)        build_mod broken; build_mod crash ;;
 esac
 
@@ -305,7 +352,8 @@ lib_of() {  # lib_of <dir>: путь к собранному .dylib
 meta_of() { find "$1" -maxdepth 1 -name '*.wmMeta' | head -1; }
 
 # ── Домашний каталог прогона ───────────────────────────────────────────────────
-HOME_DIR="$WORK/run-$MODE"
+RUN_ID="$(date +%H%M%S)-$$"
+HOME_DIR="$WORK/runs/$RUN_ID-$MODE"
 GAME_DIR="$HOME_DIR/game"
 # Сервер прошлого прогона этого же каталога держит порт и мир: гасим его до старта.
 # Пока мы держим lock, таких процессов быть не должно — значит это хвосты.
@@ -358,6 +406,8 @@ case "$MODE" in
                             place_mod 02-livetick "$WORK/mods/tick" ;;
     crash-abort)            place_mod 01-abort "$WORK/mods/abort"
                             place_mod 02-livetick "$WORK/mods/tick" ;;
+    stack-overflow)         place_mod 01-stack "$WORK/mods/stack"
+                            place_mod 02-livetick "$WORK/mods/tick" ;;
     both)                   place_mod 01-broken "$WORK/mods/broken" --corrupt
                             place_mod 02-crash "$WORK/mods/crash"
                             place_mod 03-livetick "$WORK/mods/tick" ;;
@@ -396,7 +446,7 @@ JSON
 fi
 
 # ── Запуск клиента ────────────────────────────────────────────────────────────
-CLIENT_LOG="$WORK/logs/client-$MODE.out"
+CLIENT_LOG="$WORK/logs/client-$MODE-$RUN_ID.out"
 CORE_LOG="$HOME_DIR/logs/wmloader.log"
 : > "$CLIENT_LOG"
 
@@ -548,6 +598,7 @@ bash "$SCRIPT_DIR/check_log.sh" \
 CHECK_CODE=$?
 set -e
 
+ln -sfn "$(basename "$CLIENT_LOG")" "$WORK/logs/last-$MODE.out" 2>/dev/null || true
 if [ -n "${SHOT_PATH:-}" ]; then
     say "скриншот: $SHOT_PATH"
 fi

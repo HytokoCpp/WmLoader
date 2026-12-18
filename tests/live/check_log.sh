@@ -136,10 +136,13 @@ EXPECT_MARKER=""
 case "$MODE" in
     crash-init|no-fault) EXPECT_SIGNAL="SIGSEGV"; EXPECT_MARKER="livecrash: пишу в нулевой указатель" ;;
     crash-abort)         EXPECT_SIGNAL="SIGABRT"; EXPECT_MARKER="liveabort: зову abort()" ;;
+    # Переполнение стека на arm64 macOS приходит то SIGSEGV, то SIGBUS (ядро упирается
+    # в сторожевую страницу по-разному) — принимаем оба.
+    stack-overflow)      EXPECT_SIGNAL="SIGSEGV|SIGBUS"; EXPECT_MARKER="livestack: ухожу в бесконечную рекурсию" ;;
     both)                EXPECT_SIGNAL="SIGSEGV"; EXPECT_MARKER="livecrash: пишу в нулевой указатель" ;;
 esac
 if [ -n "$EXPECT_SIGNAL" ]; then
-    if found "wm_init упал: $EXPECT_SIGNAL" && found "$EXPECT_MARKER"; then
+    if found_re "wm_init упал: ($EXPECT_SIGNAL)" && found "$EXPECT_MARKER"; then
         pass "мод, падающий в wm_init ($EXPECT_SIGNAL), отбит" "$(first_line 'wm_init упал')"
     elif found "wm_init упал"; then
         fail "мод, падающий в wm_init ($EXPECT_SIGNAL), отбит" \
@@ -237,6 +240,26 @@ elif [ -n "$BACKPRESSURE" ]; then
     fail "отказов по backpressure: $BACKPRESSURE" "кольцо переполнялось: потребитель не успевает за тиком"
 else
     fail "отказов по backpressure" "счётчик не найден в логе"
+fi
+
+if [ "$MODE" = "stack-overflow" ]; then
+    # Ядро должно отличать переполнение стека от обычного доступа к памяти; пока не отличает —
+    # это видно отдельной строкой, а не тонет в общем PASS. Порча арены — другой класс дефекта:
+    # её в этом кейсе быть не должно.
+    STACK_LINE="$(first_line 'wm_init упал')"
+    # Смотрим описание сигнала, а не всю строку: в ней есть имя мода `01-stack`,
+    # и слово «stack» оттуда дало бы ложный PASS.
+    STACK_DESC="$(printf '%s' "$STACK_LINE" | sed 's/.*wm_init упал: //')"
+    if printf '%s' "$STACK_DESC" | grep -qaiE 'переполн|стек|stack|overflow'; then
+        pass "ядро назвало переполнение стека" "$STACK_LINE"
+    else
+        echo "ЗАМЕЧАНИЕ: ядро не отличает переполнение стека от прочих SIGSEGV: ${STACK_LINE:-<нет строки отказа>}"
+    fi
+    if found_re 'арена|arena|поврежд'; then
+        fail "падение именно стека, не памяти" "в логе есть сообщение об арене/повреждении памяти: $(first_line 'арена|arena|поврежд')"
+    else
+        pass "падение именно стека, не памяти" "сообщений об арене/повреждении памяти в логе нет"
+    fi
 fi
 
 if [ -n "$EXPECT_SIGNAL" ]; then

@@ -1,0 +1,15 @@
+pkg org.wmloader.livestack
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Рекурсия с использованием результата и не в хвостовой позиции: оптимизатор не
+// сворачивает её в цикл (WrkMine 1.1.3 и новее), поэтому стек действительно растёт.
+class StackState {
+    var depth: u32 = 0
+
+    fun deep(n: u32) -> u32 {
+        depth = depth + 1
+        return deep(n + 1) + 1
+    }
+}
