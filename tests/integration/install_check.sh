@@ -89,6 +89,33 @@ else
 fi
 
 echo
+echo "== установка с Prism: компонент и инстанс в отдельном prism-home"
+prism_home="$work/prism"
+if out=$("$wmprofile" install --minecraft-home "$sandbox" --home "$home" \
+        --no-launcher-install --prism --prism-home "$prism_home" \
+        --loader-jar "$loader_jar" --agent-jar "$agent_jar" 2>&1); then
+    component=$(find "$prism_home/meta/org.wmloader" -name '*.json' 2>/dev/null | head -1)
+    pack=$(find "$prism_home/instances" -name 'mmc-pack.json' 2>/dev/null | head -1)
+    if [ -n "$component" ] && grep -q '"order": 100' "$component"; then
+        ok "компонент Prism записан: $component"
+    else
+        bad "нет компонента Prism" "$(find "$prism_home" -maxdepth 3 2>/dev/null | head -5)"
+    fi
+    if [ -n "$pack" ] && grep -q 'org.wmloader' "$pack"; then
+        ok "инстанс Prism ссылается на наш компонент"
+    else
+        bad "нет mmc-pack.json с нашим компонентом"
+    fi
+    if grep -q 'javaagent' "$component" 2>/dev/null; then
+        ok "в компоненте есть -javaagent"
+    else
+        bad "в компоненте нет -javaagent"
+    fi
+else
+    bad "установка с --prism упала" "$out"
+fi
+
+echo
 echo "== повторная установка не перезаписывает конфиг без --force"
 if out=$("$wmprofile" install --minecraft-home "$sandbox" --home "$home" \
         --no-launcher-install --loader-jar "$loader_jar" --agent-jar "$agent_jar" 2>&1); then
