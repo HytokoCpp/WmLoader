@@ -21,6 +21,9 @@ java/out/
 java/**/build/
 java/.gradle/
 
+# Ванильные установки Minecraft (tools/fetch-vanilla.sh)
+runtime/
+
 # Локальная конфигурация загрузчика и пути машины
 wmloader.json
 logs/

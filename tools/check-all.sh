@@ -82,6 +82,18 @@ else
     record "build" "FAIL" "нет $build/build.ninja — конфигурация не прошла"
 fi
 
+# ── 1a. официальный клиент ────────────────────────────────────────────────
+official=""
+for candidate in "$root/runtime/26.3/client.jar" \
+                 "$HOME/Library/Application Support/minecraft/versions/26.3/26.3.jar"; do
+    if [ -f "$candidate" ]; then official="$candidate"; break; fi
+done
+if [ -n "$official" ]; then
+    record "официальный клиент" "ok" "26.3: ${official#$root/}"
+else
+    record "официальный клиент" "SKIP" "26.3 нет — скачайте: tools/fetch-vanilla.sh --version 26.3"
+fi
+
 # ── 2. ctest ───────────────────────────────────────────────────────────────
 if [ -f "$build/CTestTestfile.cmake" ]; then
     if run_step "ctest" "$logs/ctest.log" bash -c "cd '$build' && ctest --output-on-failure"; then
@@ -142,9 +154,15 @@ elif [ -f "$root/java/build.sh" ]; then
     else
         record "java build" "FAIL" "см. ${logs#$root/}/java-build.log"
     fi
+    # Игровые Java-тесты проверяются только на официальном клиенте: сначала runtime/26.3
+    # (tools/fetch-vanilla.sh), затем официальный 26.3 в пользовательском каталоге.
+    # Модифицированные сборки не используются.
     reference_jar="${WM_REFERENCE_JAR:-}"
-    if [ -z "$reference_jar" ] && [ -f "$HOME/Library/Application Support/minecraft/versions/26.3-mcp/26.3-mcp.jar" ]; then
-        reference_jar="$HOME/Library/Application Support/minecraft/versions/26.3-mcp/26.3-mcp.jar"
+    if [ -z "$reference_jar" ] && [ -f "$root/runtime/26.3/client.jar" ]; then
+        reference_jar="$root/runtime/26.3/client.jar"
+    fi
+    if [ -z "$reference_jar" ] && [ -f "$HOME/Library/Application Support/minecraft/versions/26.3/26.3.jar" ]; then
+        reference_jar="$HOME/Library/Application Support/minecraft/versions/26.3/26.3.jar"
     fi
     if [ -n "$reference_jar" ] && [ -f "$reference_jar" ]; then
         if ASM_DIR="$asm" WM_REFERENCE_JAR="$reference_jar" bash "$root/java/run-tests.sh" \
