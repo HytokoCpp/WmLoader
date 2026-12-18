@@ -1,5 +1,8 @@
 pkg com.wml.dep
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 /// Провайдер зависимости: тип и pub-метод, против которых собирается потребитель.
 class Feed {
     pub fun rate(x: f64) -> f64 {

@@ -1,12 +1,17 @@
 pkg com.wml.evt
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 use org.wmloader.api 1.0 -> GameEvent
 
-/// Мод-обработчик. Регистрацию делает ядро: оно берёт обработчик из .wmMeta
-/// (код события и @prio), создаёт экземпляр GameEvent через wm_new и ведёт
-/// цепочку по приоритетам. Мост Wm (см. api/org.wmloader.api) для этого не нужен.
+/// Мод-обработчик. Экземпляр события создаёт `mount` (его отдаёт геттер
+/// `wm$<pkg>$<Mod>$wm_mount$<alias>`), а регистрацию в ядре делает
+/// `wml_bind_event`: код события, @prio и @cancel берутся из .wmMeta.
 mod EvtMod 1.0.0 @game(wmloader, 26.3) @side(both) {
     requires org.wmloader.api 1.0
+
+    mount com.wml.evt/Watch as guard
 
     on load ready
     on unload bye

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Парсер `.wmMeta` WMTA/2 — собственная реализация по факту формата
 // (см. reports/WMLO-3.md §1). Никаких зависимостей от исходников WrkMine.
 #pragma once

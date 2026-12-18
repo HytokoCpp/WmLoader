@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Hytoko_cpp
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 # Нативное ядро WmLoader. Собирается в libwmloader.dylib (+ wml_smoke для проверки).
 #
 #   cmake -G Ninja -S WmLoader/native -B /tmp/wmlo3-build/native

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 #include "mod/deps.h"
 
 #include <dlfcn.h>
@@ -270,15 +273,12 @@ int32_t resolveDependencies(const std::vector<std::string>& packagesInSet) {
         }
         Hash32 standard = blake3(bytes.data(), bytes.size());
         if (standard != entry.meta.binaryHash) {
-            Hash32 compat = wmCompatibleBlake3(bytes.data(), bytes.size());
-            if (compat != entry.meta.binaryHash) {
-                entry.reason = "binary_hash зависимости не сходится: в мете " +
-                               hex(entry.meta.binaryHash).substr(0, 16) + "…, файл даёт " +
-                               hex(standard).substr(0, 16) + "…";
-                ++failures;
-                reg.deps.push_back(std::move(entry));
-                continue;
-            }
+            entry.reason = "binary_hash зависимости не сходится: в мете " +
+                           hex(entry.meta.binaryHash).substr(0, 16) + "…, файл даёт " +
+                           hex(standard).substr(0, 16) + "…";
+            ++failures;
+            reg.deps.push_back(std::move(entry));
+            continue;
         }
         if (!symbolsMatch(entry.meta, request.symbols, entry.reason)) {
             ++failures;

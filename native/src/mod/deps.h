@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Резолв зависимостей модов из нашего store и проверка контракта.
 //
 // Store — та же раскладка, что у WrkMine: `<store>/<pkg>/<version>/` внутри

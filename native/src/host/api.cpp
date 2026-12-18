@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Реализация C-API (include/wmloader/wml_api.h).
 #include "wmloader/wml_api.h"
 
@@ -585,6 +588,10 @@ void wml_log2(int32_t level, const char* text, int64_t len) {
 }
 
 int32_t wml_bind_event(int32_t event_id, const char* event_fqn) {
+    return wml_bind_event2(event_id, event_fqn, nullptr);
+}
+
+int32_t wml_bind_event2(int32_t event_id, const char* event_fqn, const char* self_alias) {
     if (event_fqn == nullptr || event_fqn[0] == '\0') return WML_ERR_INVALID;
     const std::string fqn = event_fqn;
     const wml::MetaType* type = wml::findTypeAnywhere(fqn);
@@ -597,8 +604,20 @@ int32_t wml_bind_event(int32_t event_id, const char* event_fqn) {
             // тип самого обработчика («com.wml.evt/Watch»).
             if (event.on != fqn || event.handler.empty()) continue;
             void* instance = nullptr;
-            int32_t rc = wml::ensureSelf(*mod, *type, &instance);
-            if (rc != WML_OK) return rc;
+            int32_t rc = WML_OK;
+            if (self_alias != nullptr && self_alias[0] != '\0') {
+                // Экземпляр обработчика — тот, что создал `mount` мода: состояние,
+                // настроенное в `on load`, сохраняется.
+                instance = wml::mountInstance(*mod, self_alias);
+                if (instance == nullptr) {
+                    log(wml::LogLevel::Warn, std::string("нет wm_mount$") + self_alias +
+                                                 " в моде " + mod->id + " — берём wm_new");
+                }
+            }
+            if (instance == nullptr) {
+                rc = wml::ensureSelf(*mod, *type, &instance);
+                if (rc != WML_OK) return rc;
+            }
             void* handler = wml::resolveSymbol(*mod, event.handler);
             if (handler == nullptr) {
                 return wml::fail(WML_ERR_SYMBOL, "нет символа обработчика `" + event.handler + "`");

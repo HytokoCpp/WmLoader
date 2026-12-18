@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Hytoko_cpp
+     SPDX-License-Identifier: PolyForm-Strict-1.0.0 -->
+
 # Нативное ядро WmLoader — C-API и внутреннее устройство (M1)
 
 Заголовок: `native/include/wmloader/wml_api.h`. Сборка:
@@ -95,14 +98,17 @@ N2J: `0x0100 REPLY {u64 seq; i32 status; i32 aux; i64 value}`,
 ## Хеши
 
 - `wml_hash_file(path, "blake3")` — стандартный BLAKE3 (upstream, CC0).
-- `wml_hash_file(path, "wrkmine")` — семантика хеша компилятора WrkMine
-  (копия `third_party/wrkmine_blake3`, разрешена Богданом). Только она
-  совпадает с `binary_hash`/`abi_hash` в `.wmMeta`: для входов > 2048 байт это
-  **не** стандартный BLAKE3 (дефект WRKM-17, каждый узел дерева хешируется как
-  один чанк).
+- Начиная с WrkMine **v1.1.0 (коммит 870255f)** компилятор считает BLAKE3 по
+  официальным векторам, поэтому `binary_hash`/`abi_hash` сверяются **стандартной**
+  реализацией (`third_party/blake3`, upstream CC0). Обе вендоренные реализации
+  проверяются тестом `wml_smoke vectors <vectors.txt>`: 10 длин (0 … 1 МиБ),
+  результат совпадает с эталоном у обеих.
+- `wml_hash_file(path, "wrkmine")` остаётся для диагностики: это вторая
+  реализация (копия `src/blake3.*` коммита 870255f, разрешена Богданом). Для
+  артефактов, собранных **до** v1.1.0, ни один из двух вариантов не сойдётся —
+  такие моды надо пересобирать (сообщение об этом выдаёт `wml_load_all`).
 - `wml_load_all` сверяет: `trailer == abi_hash`, `target` (архитектура+ОС),
-  `binary_hash` (сначала стандартный BLAKE3, затем семантика компилятора — во
-  втором случае пишет предупреждение).
+  бит 0 `flags` (агрегаты указателем), `binary_hash`.
 
 ## Формат `.wmMeta`
 
@@ -111,6 +117,80 @@ N2J: `0x0100 REPLY {u64 seq; i32 status; i32 aux; i64 value}`,
 `flags` = «агрегаты только указателем», у `event` появились `size/align/
 instanceSize/fields`, `event.on` — с пакетом, `abi_hash` покрывает члены,
 события и константы, трейлер проверяется.
+
+## Возвраты значений (`wml_call` / `wml_call2`)
+
+| тип результата | как приходит | как читать |
+|---|---|---|
+| `i*/u*/bool/char`, `enum`, `f32` | регистр | `wml_call(…, out_value)` (для `f32` — младшие 32 бита) |
+| `f64` | FP-регистр | `out_value` = биты double |
+| указатель (`class/event/interface/List/Map/channel/ref/handle`, `T?` указательного) | регистр | `wml_call` |
+| `str` | **два регистра** `{ptr, len}` | `wml_call2(…, words, 2, …)` |
+| любой агрегат (`struct`, `Result`, тегированный `T?`, кортеж, массив) | скрытый первый буфер | `wml_call(…, out_buffer, out_capacity)` |
+
+Раскладку агрегата даёт `wml_layout_of(mod_index, "Result<i32, Fault>", &layout)`:
+`size/align/tag_offset/ok_offset/fail_offset` + признаки `is_pointer/is_tagged/is_aggregate`.
+`Fault` (встроенный) — 24 байта: `code` u32@0, `text` str@8.
+
+## События
+
+Контракт 1.0 — регистрация из ядра по `.wmMeta`:
+
+```
+wml_bind_event2(event_id, "org.wmloader.api/GameEvent", "guard")
+```
+
+* `event_fqn` — тип значения события (поле `on` в `.wmMeta`); ядро находит все
+  `event`-объявления модов с таким `on`, берёт `handler`, `prio` и `@cancel`;
+* экземпляр обработчика: если передан `self_alias` и мод экспортирует
+  `wm$<pkg>$<Mod>$wm_mount$<alias>` — берётся он (сохраняется состояние из
+  `on load`), иначе создаётся `wm_new` по `instanceSize`;
+* запись `EVENT` в кольце: `u32 eventId, u32 payloadBytes, payload`; ядро создаёт
+  экземпляр типа события, копирует payload, обходит обработчики по убыванию
+  `prio`, после каждого читает поле `cancelled` (если `@cancel`) и при ненулевом
+  значении прерывает цепочку;
+* результат — запись `EVENT_RESULT {u32 eventId, u32 cancelled, i32 handled, i32 status}`
+  в N2J, читается через `wml_poll`.
+
+Мост для мода (`api/org.wmloader.api`, `Wm.wmLink`) содержит символы
+`wml_subscribe2`, `wml_unsubscribe2`, `wml_register_event2`, `wml_submit3`,
+`wml_log2` — они работают, но **вызвать их из мода пока нельзя**: компилятор
+1.1.0 не привязывает методы `native`-типа из чужого пакета к типу (в
+`deps.cpp` методы ищутся по префиксу `wm$<pkg>$<Type>$`, а у native-методов
+символ — просто имя C-функции). Нужен фикс компилятора или регистрация из ядра.
+
+## Зависимости
+
+`wml_load_all` до загрузки модов:
+
+1. собирает `resolvedRequires` всех модов;
+2. ищет пакет в `<store>/<pkg>/<version>/` — сначала `pinned` версию из меты,
+   затем максимальную, удовлетворяющую диапазону (семантика WrkMine: `any`,
+   `pinned X`, `A..B`, иначе caret);
+3. сверяет `abi_hash` (мемкmp), `trailer`, платформу, `binary_hash`, набор
+   символов из `resolvedRequires` (имя + подпись);
+4. грузит библиотеку зависимости через `dlopen` **до** потребителя и вызывает её
+   `wm_init`, если пакет не входит в набор модов.
+
+Результат — `wml_dep_count()` / `wml_dep_get(i, &info)` (поля: `ok`, `pinned`,
+`library_loaded`, `abi_hash`, `actual_abi_hash`, `reason`). Конфликт версий
+(один пакет, разные `abi_hash`) пишется в журнал как ошибка.
+
+## Перезагрузка и generation
+
+`wml_reload_mod("id")` — `wm_unload` → снятие подписок этого мода → `dlclose` →
+(пересборка, если мод из исходников) → `dlopen` → `wm_init`, затем
+`generation++` (значение в `CTRL+0x30`, читается `wml_generation()`).
+Отказ `WML_ERR_DEPENDENCY`, если от мода зависят другие загруженные моды —
+перезагружать нужно набор целиком. `wml_unload_all` выгружает всё в обратном
+порядке и снимает подписки.
+
+## Порядок проверок при загрузке (контракт WrkMine 1.1.0)
+
+`fmt` (2 или 3) → целостность (усечение, лишние байты, `trailer == abi_hash`) →
+платформа → бит 0 `flags` = «агрегаты указателем» (для WMTA/3 обязателен, иначе
+отказ «мод собран со старым контрактом вызова») → зависимости (`abi_hash`,
+символы, `binary_hash`) → `binary_hash` самого мода → `dlopen`.
 
 ## Контракт вызова
 
@@ -143,9 +223,19 @@ instanceSize/fields`, `event.on` — с пакетом, `abi_hash` покрыв�
 ## `wml_smoke`
 
 ```
-wml_smoke hash <file>       # стандартный BLAKE3 и хеш семантики компилятора
-wml_smoke meta <file>       # сводка .wmMeta через wml_meta_probe
-wml_smoke layout            # раскладка кольца
-wml_smoke ring <n>          # n записей через кольцо, проверка отказов/глубины
-wml_smoke demo <mods_dir>   # сквозной сценарий M1
+wml_smoke hash <file>                       # стандартный BLAKE3 + хеш компилятора
+wml_smoke meta <file.wmMeta>                # сводка .wmMeta
+wml_smoke meta-neg <file.wmMeta>            # усечение/лишние байты/трейлер/fmt
+wml_smoke abi-neg <meta> <lib>              # мод без бита «агрегаты указателем»
+wml_smoke layout                            # раскладка кольца
+wml_smoke ring <n>                          # n записей через кольцо
+wml_smoke demo <mods_dir>                   # M1: probe-мод, sumSmall, кольцо
+wml_smoke m2 <fixtures_dir>                 # str / Result / T? / f64 на retmod
+wml_smoke deps <mods_dir>                   # резолв зависимости из store
+wml_smoke deps-neg <mods_dir>               # битая зависимость → отказ
+wml_smoke events <mods_dir>                 # подписка → событие → EVENT_RESULT
+wml_smoke reload <mods_dir>                 # частичная перезагрузка + generation
 ```
+
+Тестовые моды и наполнение store: `tests/fixtures/rebuild.sh` (нужен путь к
+`libwmloader.dylib`, чтобы подставить его в `.wmLink` пакета API).

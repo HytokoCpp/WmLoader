@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // WmLoader native core — публичный C-API (единственный заголовок, который нужен
 // Java-стороне и тест-харнессу). Всё остальное в native/src — внутреннее.
 //
@@ -260,6 +263,11 @@ int32_t wml_unsubscribe(int32_t event_id, void *fn, void *ctx);
 // учитывает @cancel (цепочка прерывается, если обработчик выставил `cancelled`).
 // event_fqn — имя типа события из .wmMeta: "org.wmloader.api/GameEvent".
 int32_t wml_bind_event(int32_t event_id, const char* event_fqn);
+// То же, но экземпляр обработчика берётся не через wm_new, а у мода:
+// self_alias — алиас из `mount <pkg>/<EventType> as <alias>` (getter
+// wm$<pkg>$<Mod>$wm_mount$<alias>). Это сохраняет состояние, настроенное модом
+// в `on load`. self_alias == NULL — обычный путь через wm_new.
+int32_t wml_bind_event2(int32_t event_id, const char* event_fqn, const char* self_alias);
 
 // Диспетчеризация события по реестру (по убыванию prio, затем порядок
 // регистрации). out_cancelled — 1, если цепочка прервана.

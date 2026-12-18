@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Внутренние общие объявления нативного ядра. Наружу (в Java/тесты) уходит
 // только include/wmloader/wml_api.h.
 #pragma once

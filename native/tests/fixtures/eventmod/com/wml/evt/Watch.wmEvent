@@ -1,5 +1,8 @@
 pkg com.wml.evt
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 use org.wmloader.api 1.0 -> GameEvent
 
 /// Обработчик события от нативного ядра: `e` приходит указателем на экземпляр,

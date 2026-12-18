@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Контракт C-ABI на границе ядро ↔ мод (WrkMine 1.x, WMTA/3).
 //
 // ЕДИНСТВЕННОЕ правило, без вариантов и без «по значению для мелких»:

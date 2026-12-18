@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Реестр модов: обнаружение, сборка, верификация, dlopen-жизненный цикл.
 // Жизненным циклом .dylib владеет ядро (решение R17): dlopen(RTLD_NOW|RTLD_LOCAL)
 // → wm_init → … → wm_unload → dlclose.
@@ -31,6 +34,8 @@ struct ModEntry {
     // self-буферы экземпляров (по fqn типа), создаются лениво через wm_new
     std::unordered_map<std::string, std::vector<std::uint8_t>> selves;
     std::unordered_map<std::string, bool> selfInit;
+    // Экземпляры mount, полученные у мода через wm_mount$<alias> (события).
+    std::unordered_map<std::string, void*> mountInstances;
 };
 
 struct DepEntry;
@@ -61,6 +66,8 @@ int32_t callExport(const char* symbol, const char* signature, const int64_t* arg
 // Внутренние помощники.
 void* resolveSymbol(ModEntry& mod, const std::string& symbol);
 int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out);
+// Экземпляр `mount` по алиасу: wm$<pkg>$<Mod>$wm_mount$<alias>. nullptr — нет.
+void* mountInstance(ModEntry& mod, const std::string& alias);
 ModEntry* findModByPackage(const std::string& package);
 ModEntry* findModBySymbol(const std::string& symbol);
 // Тип по полному имени: сначала в загруженных модах, затем в разрешённых зависимостях.

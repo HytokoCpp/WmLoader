@@ -1,5 +1,8 @@
 pkg org.wmloader.api
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 /// Мост «мод → нативное ядро».
 ///
 /// `from "@WMLOADER_LIB@"` — путь подставляется при установке загрузчика:

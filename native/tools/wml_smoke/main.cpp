@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // wml_smoke — демонстрация и самопроверка нативного ядра (M1).
 //
 //   wml_smoke hash <file>          BLAKE3 (upstream) + хеш семантики WrkMine
@@ -9,13 +12,20 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <unistd.h>
+#include <functional>
 #include <cstdio>
 #include <string>
 #include <cstdlib>
+#include <unistd.h>
+#include <memory>
 #include <vector>
 #include <ctime>
 #include <string>
 #include <cstdlib>
+#include <unistd.h>
+#include <memory>
 #include <vector>
 
 #include "wmloader/wml_api.h"
@@ -302,7 +312,7 @@ int cmdReload(const char* modsDir) {
     for (std::int32_t i = 0; i < count; ++i) {
         wml_mod_info info{};
         if (wml_mod_get(i, &info) != WML_OK) continue;
-        if (info.package != "com.wml.dep") continue;
+        if (std::strcmp(info.package, "com.wml.dep") != 0) continue;
         std::int32_t rcDep = wml_reload_mod(info.mod_name);
         std::printf("reload(%s) зависимого мода rc=%d (%s)\n", info.mod_name, rcDep,
                     wml_last_error());
@@ -327,7 +337,11 @@ int cmdEvents(const char* modsDir) {
     }
 
     // Ядро само берёт обработчик, @prio и @cancel из .wmMeta.
-    rc = wml_bind_event(1001, "org.wmloader.api/GameEvent");
+    // Экземпляр обработчика создаём через wm_new: компилятор 1.1.0 пока не
+    // монтирует event-типы (фильтр `class/sclass` в codegen), поэтому геттера
+    // wm_mount$guard нет. Когда появится — достаточно добавить алиас вторым
+    // аргументом (wml_bind_event2), код ядра уже это умеет.
+    rc = wml_bind_event2(1001, "org.wmloader.api/GameEvent", "guard");
     check(rc == WML_OK, "событие привязано к номеру 1001 по .wmMeta");
 
     // Низкоприоритетный подписчик: при @cancel он не должен выполниться.
@@ -391,6 +405,169 @@ int cmdEvents(const char* modsDir) {
     return failures == 0 ? 0 : 1;
 }
 
+std::unique_ptr<std::string> corruptedStore;
+std::unique_ptr<std::vector<unsigned char>> originalStoreBytes;
+
+// Записать копию файла с правкой байтов и вернуть путь.
+std::string patchedCopy(const char* path, const char* suffix,
+                        const std::function<void(std::vector<unsigned char>&)>& edit) {
+    std::vector<unsigned char> bytes;
+    FILE* in = std::fopen(path, "rb");
+    if (in == nullptr) return std::string();
+    unsigned char buffer[4096];
+    std::size_t got = 0;
+    while ((got = std::fread(buffer, 1, sizeof buffer, in)) > 0) {
+        bytes.insert(bytes.end(), buffer, buffer + got);
+    }
+    std::fclose(in);
+    edit(bytes);
+    std::string out = std::string(path) + suffix;
+    FILE* file = std::fopen(out.c_str(), "wb");
+    if (file == nullptr) return std::string();
+    std::fwrite(bytes.data(), 1, bytes.size(), file);
+    std::fclose(file);
+    return out;
+}
+
+int cmdVectors(const char* vectorPath) {
+    // Обе вендоренные реализации против официальных векторов WrkMine.
+    FILE* file = std::fopen(vectorPath, "r");
+    if (file == nullptr) {
+        std::printf("не открывается %s\n", vectorPath);
+        return 2;
+    }
+    char line[256];
+    int total = 0;
+    int matches = 0;
+    int identical = 0;
+    while (std::fgets(line, sizeof line, file) != nullptr) {
+        if (line[0] == '#' || line[0] == '\n') continue;
+        std::int64_t length = std::strtoll(line, nullptr, 10);
+        char expected[65] = {0};
+        if (std::sscanf(line, "%*lld %64s", expected) != 1) continue;
+        std::vector<unsigned char> data(static_cast<std::size_t>(length));
+        for (std::int64_t i = 0; i < length; ++i) data[static_cast<std::size_t>(i)] = static_cast<unsigned char>(i % 251);
+        std::string path = std::string(vectorPath) + "." + std::to_string(length);
+        FILE* out = std::fopen(path.c_str(), "wb");
+        if (out == nullptr) return 1;
+        std::fwrite(data.data(), 1, data.size(), out);
+        std::fclose(out);
+        char standard[65] = {0};
+        char compiler[65] = {0};
+        wml_hash_file(path.c_str(), "blake3", standard, sizeof standard);
+        wml_hash_file(path.c_str(), "wrkmine", compiler, sizeof compiler);
+        std::remove(path.c_str());
+        ++total;
+        bool okStandard = std::strcmp(standard, expected) == 0;
+        bool okCompiler = std::strcmp(compiler, expected) == 0;
+        matches += (okStandard && okCompiler) ? 1 : 0;
+        if (std::strcmp(standard, compiler) == 0) ++identical;
+        std::printf("%8lld: upstream %s, компилятор %s, вектор %s\n",
+                    static_cast<long long>(length), okStandard ? "ok" : "FAIL",
+                    okCompiler ? "ok" : "FAIL", expected);
+    }
+    std::fclose(file);
+    std::printf("векторов: %d, обе реализации совпали с эталоном: %d, реализации равны между собой: %d\n",
+                total, matches, identical);
+    check(matches == total, "обе реализации совпадают с официальными векторами");
+    check(identical == total, "upstream и копия WrkMine дают одинаковый дайджест");
+    return failures == 0 ? 0 : 1;
+}
+
+int cmdMetaNeg(const char* metaPath) {
+    // Порядок проверок парсера: fmt → целостность (усечение/лишние байты/трейлер).
+    struct Case {
+        const char* name;
+        const char* expected;
+    };
+    // 1. Обрезанный файл.
+    std::string truncated = patchedCopy(metaPath, ".trunc",
+                                        [](std::vector<unsigned char>& bytes) {
+                                            if (bytes.size() > 20) bytes.resize(bytes.size() - 20);
+                                        });
+    wml_meta_info info{};
+    int32_t rc = wml_meta_probe(truncated.c_str(), &info);
+    std::printf("усечение: rc=%d (%s)\n", rc, wml_last_error());
+    check(rc != WML_OK && std::strstr(wml_last_error(), "усеч") != nullptr,
+          "усечённый .wmMeta отклонён с внятной причиной");
+    std::remove(truncated.c_str());
+
+    // 2. Лишние байты после трейлера.
+    std::string extra = patchedCopy(metaPath, ".extra", [](std::vector<unsigned char>& bytes) {
+        bytes.push_back(0xAB);
+        bytes.push_back(0xCD);
+        bytes.push_back(0xEF);
+        bytes.push_back(0x01);
+    });
+    rc = wml_meta_probe(extra.c_str(), &info);
+    std::printf("лишние байты: rc=%d (%s)\n", rc, wml_last_error());
+    check(rc != WML_OK && std::strstr(wml_last_error(), "лишн") != nullptr,
+          "лишние байты после трейлера отклонены");
+    std::remove(extra.c_str());
+
+    // 3. Испорченный трейлер (последний байт).
+    std::string trailer = patchedCopy(metaPath, ".trailer",
+                                      [](std::vector<unsigned char>& bytes) {
+                                          if (!bytes.empty()) bytes.back() ^= 0xFF;
+                                      });
+    rc = wml_meta_probe(trailer.c_str(), &info);
+    std::printf("битый трейлер: rc=%d (%s)\n", rc, wml_last_error());
+    check(rc != WML_OK && std::strstr(wml_last_error(), "трейлер") != nullptr,
+          "несовпадение трейлера с abi_hash отклонено");
+    std::remove(trailer.c_str());
+
+    // 4. Незнакомая версия формата.
+    std::string version = patchedCopy(metaPath, ".fmt", [](std::vector<unsigned char>& bytes) {
+        if (bytes.size() > 5) bytes[4] = 0x09;  // fmt = 9
+    });
+    rc = wml_meta_probe(version.c_str(), &info);
+    std::printf("fmt=9: rc=%d (%s)\n", rc, wml_last_error());
+    check(rc != WML_OK && std::strstr(wml_last_error(), "версия") != nullptr,
+          "незнакомая версия формата отклонена первой проверкой");
+    std::remove(version.c_str());
+
+    // 5. Исходный файл читается.
+    rc = wml_meta_probe(metaPath, &info);
+    check(rc == WML_OK && info.trailer_matches_abi == 1, "исходный .wmMeta читается без правок");
+    return failures == 0 ? 0 : 1;
+}
+
+int cmdAbiNeg(const char* metaPath, const char* libPath) {
+    // Мод с метой, у которой снят бит «агрегаты указателем»: загрузка обязана
+    // отказать с внятным текстом, а не звать мод с чужим ABI.
+    char tempDir[] = "/tmp/wml_abi_negXXXXXX";
+    if (mkdtemp(tempDir) == nullptr) return 1;
+    std::string modDir = std::string(tempDir) + "/something";
+    std::string mkdirCommand = "mkdir -p '" + modDir + "'";
+    if (std::system(mkdirCommand.c_str()) != 0) return 1;
+    std::string patched = patchedCopy(metaPath, ".abi",
+                                      [](std::vector<unsigned char>& bytes) {
+                                          if (bytes.size() > 9) bytes[8] &= 0xFEu;  // flags &= ~1
+                                      });
+    std::string copyLib = "cp '" + std::string(libPath) + "' '" + modDir + "/" +
+                          std::string(libPath).substr(std::string(libPath).find_last_of('/') + 1) +
+                          "'";
+    std::string copyMeta = "cp '" + patched + "' '" + modDir + "/" +
+                           std::string(metaPath).substr(std::string(metaPath).find_last_of('/') + 1) +
+                           "'";
+    if (std::system(copyLib.c_str()) != 0 || std::system(copyMeta.c_str()) != 0) return 1;
+    std::remove(patched.c_str());
+
+    int32_t rc = wml_ring_create(0, nullptr, nullptr);
+    if (rc != WML_OK) return reportError("wml_ring_create", rc);
+    rc = wml_load_all(tempDir, nullptr, WML_LOAD_VERIFY);
+    wml_mod_info info{};
+    std::string reason;
+    if (wml_mod_count() > 0 && wml_mod_get(0, &info) == WML_OK) reason = info.reason;
+    std::printf("загрузка мода со старым ABI: rc=%d, причина: %s\n", rc, reason.c_str());
+    check(rc != WML_OK && reason.find("контрактом вызова") != std::string::npos,
+          "мод с агрегатами по значению отклонён с указанием причины");
+    wml_shutdown();
+    std::string cleanup = "rm -rf '" + std::string(tempDir) + "'";
+    if (std::system(cleanup.c_str()) != 0) return 1;
+    return failures == 0 ? 0 : 1;
+}
+
 int cmdDeps(const char* modsDir, bool negative) {
     int32_t rc = wml_ring_create(0, nullptr, nullptr);
     if (rc != WML_OK) return reportError("wml_ring_create", rc);
@@ -415,10 +592,15 @@ int cmdDeps(const char* modsDir, bool negative) {
             bytes.insert(bytes.end(), buffer, buffer + got);
         }
         std::fclose(file);
+        std::vector<unsigned char> original = bytes;
         if (bytes.size() > 100) bytes[bytes.size() - 8] ^= 0xFF;
         file = std::fopen(path.c_str(), "wb");
         std::fwrite(bytes.data(), 1, bytes.size(), file);
         std::fclose(file);
+        // Вернуть библиотеку в исходное состояние после проверки: сценарий
+        // «битая зависимость» не должен оставлять store испорченным.
+        corruptedStore.reset(new std::string(path));
+        originalStoreBytes.reset(new std::vector<unsigned char>(original));
     }
 
     rc = wml_load_all(modsDir, nullptr, WML_LOAD_BUILD | WML_LOAD_VERIFY);
@@ -435,6 +617,13 @@ int cmdDeps(const char* modsDir, bool negative) {
         if (!info.ok) allOk = false;
     }
     if (negative) {
+        if (corruptedStore && originalStoreBytes) {
+            FILE* restore = std::fopen(corruptedStore->c_str(), "wb");
+            if (restore != nullptr) {
+                std::fwrite(originalStoreBytes->data(), 1, originalStoreBytes->size(), restore);
+                std::fclose(restore);
+            }
+        }
         check(rc != WML_OK && !allOk, "битая зависимость — отказ загрузки");
         bool mentioned = false;
         for (std::int32_t i = 0; i < depCount; ++i) {
@@ -598,6 +787,9 @@ int main(int argc, char** argv) {
     if (command == "m2" && argc >= 3) return cmdM2(argv[2]);
     if (command == "events" && argc >= 3) return cmdEvents(argv[2]);
     if (command == "reload" && argc >= 3) return cmdReload(argv[2]);
+    if (command == "vectors" && argc >= 3) return cmdVectors(argv[2]);
+    if (command == "meta-neg" && argc >= 3) return cmdMetaNeg(argv[2]);
+    if (command == "abi-neg" && argc >= 4) return cmdAbiNeg(argv[2], argv[3]);
     if (command == "deps" && argc >= 3) return cmdDeps(argv[2], false);
     if (command == "deps-neg" && argc >= 3) return cmdDeps(argv[2], true);
     if (command == "hashmismatch" && argc >= 4) return cmdHashMismatch(argv[2], argv[3]);

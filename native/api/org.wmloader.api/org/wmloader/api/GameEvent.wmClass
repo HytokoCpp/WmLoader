@@ -1,5 +1,8 @@
 pkg org.wmloader.api
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 /// Событие, которое нативное ядро передаёт обработчикам мода.
 ///
 /// Это **класс** (ссылочный тип), а не struct: структура пересекает границу

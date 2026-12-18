@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 #include "wmta2.h"
 
 #include <cstring>
@@ -237,6 +240,11 @@ bool parseMeta(const std::uint8_t* data, std::size_t size, Meta& out, std::strin
 
     out.trailer = r.hash();
     if (!r.error.empty()) { error = r.error; return false; }
+    // Целостность: порядок — сначала «нет лишних байт», затем сверка трейлера.
+    if (out.trailer != out.abiHash) {
+        error = "трейлер не совпадает с abi_hash — файл .wmMeta повреждён или правлен";
+        return false;
+    }
     if (r.pos != size) {
         error = "лишние байты после trailer: " + std::to_string(size - r.pos);
         return false;

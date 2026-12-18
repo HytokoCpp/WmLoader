@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 #include "mod/loader.h"
 
 #include "ring/ring.h"
@@ -330,24 +333,20 @@ bool targetMatches(const std::string& target) {
     return archOk && osOk;
 }
 
-// Сверка binary_hash: сначала стандартный BLAKE3, затем семантика компилятора.
+// Сверка binary_hash. Начиная с WrkMine v1.1.0 (коммит 870255f) компилятор
+// считает BLAKE3 по официальным векторам, поэтому сверяем стандартной
+// реализацией (third_party/blake3). Копия третьей стороны wrkmine_blake3
+// оставлена только как вторая реализация для теста векторов.
 bool verifyBinaryHash(const Meta& meta, const std::string& libPath, bool& usedCompat,
                       std::string& error) {
+    usedCompat = false;
     std::vector<std::uint8_t> bytes;
     if (!readFileBytes(libPath, bytes, error)) return false;
-    Hash32 standard = blake3(bytes.data(), bytes.size());
-    if (standard == meta.binaryHash) {
-        usedCompat = false;
-        return true;
-    }
-    Hash32 compat = wmCompatibleBlake3(bytes.data(), bytes.size());
-    if (compat == meta.binaryHash) {
-        usedCompat = true;
-        return true;
-    }
+    Hash32 digest = blake3(bytes.data(), bytes.size());
+    if (digest == meta.binaryHash) return true;
     error = "binary_hash не сошёлся: в .wmMeta " + hex(meta.binaryHash).substr(0, 16) +
-            "…, файл даёт blake3:" + hex(standard).substr(0, 16) + "… / comрat:" +
-            hex(compat).substr(0, 16) + "…";
+            "…, файл даёт blake3:" + hex(digest).substr(0, 16) +
+            "… (артефакт собран другой версией компилятора — пересоберите мод)";
     return false;
 }
 
@@ -406,6 +405,15 @@ ModEntry* findModBySymbol(const std::string& symbol) {
     return nullptr;
 }
 
+void* mountInstance(ModEntry& mod, const std::string& alias) {
+    if (alias.empty() || !mod.meta.hasModName()) return nullptr;
+    const std::string symbol =
+        "wm$" + mod.meta.packageName + "$" + mod.meta.modName + "$wm_mount$" + alias;
+    auto* getter = resolveSymbol(mod, symbol);
+    if (getter == nullptr) return nullptr;
+    return reinterpret_cast<void* (*)()>(getter)();
+}
+
 int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out) {
     auto found = mod.selves.find(type.fqn);
     if (found == mod.selves.end()) {
@@ -422,6 +430,27 @@ int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out) {
         }
         auto insert = mod.selves.emplace(type.fqn, std::vector<std::uint8_t>(size, 0));
         found = insert.first;
+        // Событие: экземпляр берём у мода через `wm_mount$<alias>` (§11.2 контракта),
+        // если такой символ есть; иначе остаётся wm_new по instanceSize.
+        if (type.kind == 4 && mod.meta.hasModName()) {
+            const std::string prefix =
+                "wm$" + mod.meta.packageName + "$" + mod.meta.modName + "$wm_mount$";
+            for (const MetaEvent& event : mod.meta.events) {
+                if (event.fqn != type.fqn) continue;
+                for (const std::string& alias : {std::string("guard"), std::string("watch")}) {
+                    if (void* getter = resolveSymbol(mod, prefix + alias)) {
+                        void* instance = reinterpret_cast<void* (*)()>(getter)();
+                        if (instance != nullptr) {
+                            mod.mountInstances[type.fqn] = instance;
+                            log(LogLevel::Info, "событие " + type.fqn + " взято через " + prefix +
+                                                    alias);
+                            *out = instance;
+                            return WML_OK;
+                        }
+                    }
+                }
+            }
+        }
         void* ctor = resolveSymbol(mod, "wm$" + type.pkg() + "$" + type.name() + "$wm_new");
         if (ctor != nullptr) {
             // wm_new(self) — экземпляр в нашем буфере, поля с инициализаторами.
@@ -719,29 +748,26 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                                 "(агрегаты по полям до WRKM-17), пересоберите мод");
         }
         if ((flags & WML_LOAD_VERIFY) != 0) {
-            if (!mod->meta.trailerMatchesAbi()) {
-                mod->status = WML_MOD_FAILED;
-                mod->reason = "trailer .wmMeta не совпадает с abi_hash (файл повреждён)";
-                reg.mods.push_back(std::move(mod));
-                continue;
-            }
+            // Порядок проверок (контракт WrkMine 1.1.0): целостность меты уже
+            // проверена парсером (fmt/усечение/лишние байты/трейлер), дальше —
+            // контракт вызова, затем зависимости (см. resolveDependencies), и
+            // только потом binary_hash самого мода.
             if (!targetMatches(mod->meta.target)) {
                 mod->status = WML_MOD_FAILED;
                 mod->reason = "мод собран под другую платформу: " + mod->meta.target;
                 reg.mods.push_back(std::move(mod));
                 continue;
             }
-            bool usedCompat = false;
-            if (!verifyBinaryHash(mod->meta, libPath, usedCompat, error)) {
+            if (mod->meta.formatVersion >= 3 && !mod->meta.aggregatesByPointer()) {
                 mod->status = WML_MOD_FAILED;
-                mod->reason = error;
+                mod->reason = "мод собран со старым контрактом вызова (агрегаты по значению) — "
+                              "пересоберите компилятором 1.1";
                 reg.mods.push_back(std::move(mod));
                 continue;
             }
-            if (usedCompat) {
-                log(LogLevel::Warn, "мод " + item.id +
-                                        ": binary_hash сошёлся только по семантике компилятора "
-                                        "(нестандартный BLAKE3, WRKM-17)");
+            if (mod->meta.formatVersion < 3) {
+                log(LogLevel::Warn, "мод " + item.id + ": WMTA/2 — нет бита контракта вызова, "
+                                    "работаем как с агрегатами-указателями");
             }
         }
         reg.mods.push_back(std::move(mod));
@@ -806,6 +832,21 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
 
     for (ModEntry* mod : order) {
         if (mod->status == WML_MOD_FAILED) continue;
+        if ((flags & WML_LOAD_VERIFY) != 0) {
+            bool usedCompat = false;
+            std::string hashError;
+            if (!verifyBinaryHash(mod->meta, mod->libPath, usedCompat, hashError)) {
+                mod->status = WML_MOD_FAILED;
+                mod->reason = hashError;
+                log(LogLevel::Error, "мод " + mod->id + ": " + hashError);
+                continue;
+            }
+            if (usedCompat) {
+                log(LogLevel::Warn, "мод " + mod->id +
+                                        ": binary_hash сошёлся только по семантике компилятора "
+                                        "(артефакт собран до исправления BLAKE3)");
+            }
+        }
         void* handle = dlopen(mod->libPath.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (handle == nullptr) {
             const char* reason = dlerror();

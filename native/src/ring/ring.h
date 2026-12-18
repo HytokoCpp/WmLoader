@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Кольцевой буфер JVM ↔ нативно (§5 отчёта). Раскладка байт-в-байт:
 //
 //  блок, выровненный на 4096:

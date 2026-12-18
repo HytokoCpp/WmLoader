@@ -176,48 +176,62 @@ std::size_t leftLen(std::size_t contentLen) {
     return power * kChunkLen;
 }
 
+std::array<std::uint32_t, 8> chunkCv(const std::uint8_t* data, std::size_t size,
+                                    std::uint64_t counter) {
+    std::array<std::uint32_t, 8> cv;
+    chunkOutput(data, size, counter).chainingValue(cv.data());
+    return cv;
+}
+
+// CV поддерева из `chunks` полных чанков (степень двойки): каждый чанк — свой
+// счётчик, родители собираются попарно. Гнать многочанковое поддерево через
+// `chunkOutput` нельзя: там ровно один чанк и один счётчик.
+std::array<std::uint32_t, 8> subtreeCv(const std::uint8_t* data, std::size_t chunks,
+                                       std::uint64_t counter) {
+    if (chunks == 1) return chunkCv(data, kChunkLen, counter);
+    std::size_t half = chunks / 2;
+    std::array<std::uint32_t, 8> left = subtreeCv(data, half, counter);
+    std::array<std::uint32_t, 8> right =
+        subtreeCv(data + half * kChunkLen, half, counter + half);
+    return parentCv(left.data(), right.data());
+}
+
 }  // namespace
 
 Hash32 blake3(const std::uint8_t* data, std::size_t size) {
     if (size <= kChunkLen) return chunkOutput(data, size, 0).rootHash();
 
-    struct Frame {
-        std::uint32_t cv[8];
-    };
-    std::vector<Frame> stack;
+    std::vector<std::array<std::uint32_t, 8>> stack;
     std::size_t offset = 0;
     std::size_t remaining = size;
-    std::uint64_t counter = 0;
+    std::uint64_t counter = 0;    // номер следующего чанка в исходном входе
 
     while (remaining > kChunkLen) {
-        std::size_t chunkBytes = leftLen(remaining);
-        Output out = chunkOutput(data + offset, chunkBytes, counter);
+        std::size_t chunkBytes = leftLen(remaining);      // степень двойки по 1024
+        std::size_t chunks = chunkBytes / kChunkLen;
+        std::array<std::uint32_t, 8> cv = subtreeCv(data + offset, chunks, counter);
         offset += chunkBytes;
         remaining -= chunkBytes;
-        std::size_t chunks = chunkBytes / kChunkLen;
         counter += chunks;
-
-        std::array<std::uint32_t, 8> cv;
-        out.chainingValue(cv.data());
-        std::uint32_t current[8];
-        for (int i = 0; i < 8; ++i) current[i] = cv[i];
-        while (chunks % 2 == 0 && !stack.empty()) {
-            std::array<std::uint32_t, 8> merged =
-                parentCv(stack.back().cv, current);
-            stack.pop_back();
-            for (int i = 0; i < 8; ++i) current[i] = merged[i];
-            chunks /= 2;
+        // Стек держит по одному CV на установленный бит счётчика собранных
+        // чанков (эталонный `hasher_merge_cv_stack`): лишние вершины
+        // сворачиваются в новое поддерево
+        std::size_t keep = 0;
+        for (std::uint64_t bits = counter; bits != 0; bits >>= 1) {
+            keep += static_cast<std::size_t>(bits & 1u);
         }
-        Frame frame;
-        for (int i = 0; i < 8; ++i) frame.cv[i] = current[i];
-        stack.push_back(frame);
+        while (stack.size() > keep) {
+            cv = parentCv(stack.back().data(), cv.data());
+            stack.pop_back();
+        }
+        stack.push_back(cv);
     }
 
     Output out = chunkOutput(data + offset, remaining, counter);
     while (!stack.empty()) {
-        std::uint32_t cv[8];
-        out.chainingValue(cv);
-        out = parentOutput(stack.back().cv, cv);
+        std::array<std::uint32_t, 8> cv;
+        out.chainingValue(cv.data());
+        out = parentOutput(stack.back().data(), cv.data());
         stack.pop_back();
     }
     return out.rootHash();

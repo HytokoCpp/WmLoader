@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 // Вызов экспорта мода по разобранному плану (§3 отчёта).
 //
 // Реализация опирается на то, что и в AAPCS64, и в SysV AMD64 целочисленные и

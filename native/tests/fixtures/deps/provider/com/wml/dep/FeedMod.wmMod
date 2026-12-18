@@ -1,5 +1,8 @@
 pkg com.wml.dep
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 mod FeedMod 1.0.0 @game(wmloader, 26.3) @side(both) {
     on load start
     on unload stop

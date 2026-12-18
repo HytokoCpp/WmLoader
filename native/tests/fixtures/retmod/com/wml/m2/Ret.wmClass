@@ -1,5 +1,8 @@
 pkg com.wml.m2
 
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 /// Возвраты, которые ядро должно уметь читать: str (два регистра), Result (буфер),
 /// T? (тегированный буфер для не-указательного), u64 (регистр), класс (указатель).
 class Ret {
