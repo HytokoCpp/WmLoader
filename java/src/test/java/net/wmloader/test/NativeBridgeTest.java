@@ -136,7 +136,9 @@ public final class NativeBridgeTest {
             Path emptyMods = Files.createTempDirectory("wm-empty-mods-");
             int loadStatus = bridge.loadAll(emptyMods, WmBridge.LOAD_VERIFY);
             System.out.println("wml_load_all(пустой каталог) = " + loadStatus + " (" + bridge.lastErrorText() + ")");
-            TestSupport.check(loadStatus != WmBridge.OK, "пустой каталог не может дать загруженных модов");
+            // С ядра 2026-12-18 пустой (и отсутствующий) каталог модов — не ошибка: WML_OK
+            // и нулевой реестр. Ошибкой остаётся только незагруженный набор при strict.
+            TestSupport.check(loadStatus == WmBridge.OK, "пустой каталог модов — не ошибка (WML_OK)");
             TestSupport.checkEquals(0, bridge.modCount(), "реестр модов пуст");
 
             // wml_execute: прямой путь команды без кольца (описание 1 = wml.echo(a, b))

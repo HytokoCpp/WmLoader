@@ -30,7 +30,8 @@ public record WmConfig(
         int pumpBudgetMicros,
         String contentFile,
         int tickEventId,
-        boolean verifyCreative) {
+        boolean verifyCreative,
+        boolean publishSnapshot) {
 
     /** Привязка события из метаданных мода к числовому id, который понимает ядро. */
     public record EventBinding(int id, String fqn) {
@@ -40,7 +41,8 @@ public record WmConfig(
 
     public static WmConfig defaults() {
         return new WmConfig(DEFAULT_PROFILE, "profiles", "mods", WmBridge.defaultLibraryName(),
-                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000, "content.json", -1, false);
+                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000,
+                "content.json", -1, false, true);
     }
 
     public static WmConfig load(Path home) throws IOException {
@@ -79,7 +81,8 @@ public record WmConfig(
                 Json.optInt(root, "pumpBudgetMicros", defaults.pumpBudgetMicros),
                 Json.optString(root, "contentFile", defaults.contentFile),
                 Json.optInt(root, "tickEventId", defaults.tickEventId),
-                Json.optBoolean(root, "verifyCreative", defaults.verifyCreative));
+                Json.optBoolean(root, "verifyCreative", defaults.verifyCreative),
+                Json.optBoolean(root, "publishSnapshot", defaults.publishSnapshot));
     }
 
     public Path profileFile(Path home) {

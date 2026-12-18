@@ -69,11 +69,13 @@ public final class WmBridge implements AutoCloseable {
         "wml_dispatch", "wml_generation", "wml_hash_file", "wml_layout_of",
         "wml_last_error", "wml_load_all", "wml_meta_probe", "wml_mod_count", "wml_mod_get",
         "wml_poll", "wml_publish", "wml_pump", "wml_query",
-        "wml_reload_mod", "wml_ring_create", "wml_ring_destroy", "wml_ring_layout",
+        "wml_query_f64", "wml_reload_mod", "wml_ring_create", "wml_ring_destroy", "wml_ring_layout",
         "wml_ring_stats", "wml_set_tick_event", "wml_shutdown", "wml_snapshot_begin",
-        "wml_snapshot_commit", "wml_snapshot_epoch", "wml_snapshot_set_f64", "wml_snapshot_set_i64",
+        "wml_snapshot_commit", "wml_snapshot_epoch", "wml_snapshot_schema", "wml_snapshot_set_f64",
+        "wml_snapshot_set_i64",
         "wml_snapshot_tick", "wml_submit", "wml_subscribe", "wml_take_result",
-        "wml_unload_all", "wml_unsubscribe"
+        "wml_unload_all", "wml_unload_mod", "wml_unload_mod2", "wml_unsubscribe",
+        "wml_query_v", "wml_take_result_v", "wml_take_status_v"
     };
 
     /** wml_mod_info из заголовка, pack(8). Проверяется тестом на равенство 912. */
@@ -116,6 +118,7 @@ public final class WmBridge implements AutoCloseable {
     private static final VarHandle INT = ValueLayout.JAVA_INT.varHandle();
     private static final VarHandle LONG = ValueLayout.JAVA_LONG.varHandle();
     private static final VarHandle FLOAT = ValueLayout.JAVA_FLOAT_UNALIGNED.varHandle();
+    private static final VarHandle DOUBLE = ValueLayout.JAVA_DOUBLE.varHandle();
     private static final VarHandle INT_UNALIGNED = ValueLayout.JAVA_INT_UNALIGNED.varHandle();
 
     private final Path library;
@@ -142,6 +145,15 @@ public final class WmBridge implements AutoCloseable {
     private final MethodHandle execute;
     private final MethodHandle dispatch;
     private final MethodHandle shutdownFn;
+    private final MethodHandle snapshotBegin;
+    private final MethodHandle snapshotSetI64;
+    private final MethodHandle snapshotSetF64;
+    private final MethodHandle snapshotCommit;
+    private final MethodHandle snapshotTickFn;
+    private final MethodHandle snapshotSchemaFn;
+    private final MethodHandle queryFn;
+    private final MethodHandle queryF64Fn;
+    private final MethodHandle hashFileFn;
 
     private final MemorySegment scratch;
     private final long scratchHead;
@@ -198,6 +210,27 @@ public final class WmBridge implements AutoCloseable {
         this.dispatch = handle(linker, "wml_dispatch",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         this.shutdownFn = handle(linker, "wml_shutdown", FunctionDescriptor.ofVoid());
+        // Снимок мира: begin → set_* → commit пишут только в общий блок кольца,
+        // аллокаций и вызовов в мод внутри нет — critical допустим.
+        this.snapshotBegin = handle(linker, "wml_snapshot_begin",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT), critical);
+        this.snapshotSetI64 = handle(linker, "wml_snapshot_set_i64",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG), critical);
+        this.snapshotSetF64 = handle(linker, "wml_snapshot_set_f64",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_DOUBLE), critical);
+        this.snapshotCommit = handle(linker, "wml_snapshot_commit",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG), critical);
+        this.snapshotTickFn = handle(linker, "wml_snapshot_tick",
+                FunctionDescriptor.of(ValueLayout.JAVA_LONG), critical);
+        this.snapshotSchemaFn = handle(linker, "wml_snapshot_schema",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT), critical);
+        this.queryFn = handle(linker, "wml_query",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS), critical);
+        this.hashFileFn = handle(linker, "wml_hash_file",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        this.queryF64Fn = handle(linker, "wml_query_f64",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS), critical);
 
         this.scratch = arena.allocate(64 * 1024, 8);
         this.scratchHead = 0;
@@ -436,8 +469,114 @@ public final class WmBridge implements AutoCloseable {
         return new Reply(kind, payload, seq);
     }
 
+    /**
+     * Хеш файла алгоритмом ядра ({@code "blake3"} или {@code "wrkmine"}) — 64 hex-символа.
+     * Нужен, чтобы сверять {@code SOURCE_DIGEST} схемы снимка без blake3 в Java.
+     */
+    public String hashFileText(Path path, String algorithm) {
+        MemorySegment file = arena.allocateFrom(path.toAbsolutePath().toString());
+        MemorySegment name = arena.allocateFrom(algorithm);
+        MemorySegment out = arena.allocate(65, 1);
+        int status = callInt(hashFileFn, file, name, out, 65);
+        if (status != OK) {
+            throw new IllegalStateException("wml_hash_file(" + path + ", " + algorithm + "): " + status
+                    + " (" + lastErrorText() + ")");
+        }
+        return out.getString(0);
+    }
+
     public int ringDestroy() {
         return callInt(ringDestroy);
+    }
+
+    /** Смещение хеша схемы снимка мира в CTRL (см. native/src/ring/ring.cpp). */
+    public static final long CTRL_SNAPSHOT_HASH = 0x48;
+
+    /** Хеш схемы снимка, который ядро записало в CTRL при создании кольца; -1 — блока нет. */
+    public long ctrlSnapshotHash() {
+        MemorySegment block = ringBlock;
+        if (block == null) {
+            return -1;
+        }
+        return ((int) INT.get(block, CTRL_SNAPSHOT_HASH)) & 0xFFFFFFFFL;
+    }
+
+    /** Ожидание ядра: хеш схемы снимка мира (первые 4 байта blake3 от SOURCE_DIGEST). */
+    public long snapshotSchema() {
+        if (snapshotSchemaFn == null) {
+            return -1;
+        }
+        try {
+            return (int) snapshotSchemaFn.invokeExact() & 0xFFFFFFFFL;
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_snapshot_schema: " + t, t);
+        }
+    }
+
+    // ── снимок мира ─────────────────────────────────────────────────────────
+
+    /** Начать кадр: ядро пишет в неактивный слот, активный остаётся читаемым. */
+    public int snapshotBegin() {
+        return callInt(snapshotBegin);
+    }
+
+    public int snapshotSetI64(int key, long value) {
+        try {
+            return (int) snapshotSetI64.invokeExact(key, value);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_snapshot_set_i64: " + t, t);
+        }
+    }
+
+    public int snapshotSetF64(int key, double value) {
+        try {
+            return (int) snapshotSetF64.invokeExact(key, value);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_snapshot_set_f64: " + t, t);
+        }
+    }
+
+    /** Атомарная публикация кадра: с этого момента моды видят его целиком. */
+    public int snapshotCommit(long tick) {
+        try {
+            return (int) snapshotCommit.invokeExact(tick);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_snapshot_commit: " + t, t);
+        }
+    }
+
+    /** Тик последнего опубликованного кадра; 0 — снимок ещё ни разу не публиковался. */
+    public long snapshotTick() {
+        if (snapshotTickFn == null) {
+            return 0;
+        }
+        try {
+            return (long) snapshotTickFn.invokeExact();
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_snapshot_tick: " + t, t);
+        }
+    }
+
+    /**
+     * Чтение кадра тем же путём, что видит мод ({@code wml_query}).
+     * Возвращает значение, {@code out[0]} — статус ядра (0 — поле есть).
+     */
+    public long query(int key, int[] outStatus) {
+        MemorySegment value = arena.allocate(8, 8);
+        int status = callInt(queryFn, key, value);
+        if (outStatus != null && outStatus.length > 0) {
+            outStatus[0] = status;
+        }
+        return status == OK ? (long) LONG.get(value, 0L) : 0;
+    }
+
+    public double queryF64(int key, int[] outStatus) {
+        MemorySegment value = arena.allocate(8, 8);
+        int status = callInt(queryF64Fn, key, value);
+        if (outStatus != null && outStatus.length > 0) {
+            outStatus[0] = status;
+        }
+        return status == OK ? (double) DOUBLE.get(value, 0L) : 0.0;
     }
 
     // ── моды ────────────────────────────────────────────────────────────────
