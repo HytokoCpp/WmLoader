@@ -1,4 +1,6 @@
 pkg com.wml.local
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 /// Обработчик собственного события: читает снимок мира через локальный мост и
 /// отправляет команду в JVM (по ней тест видит, что обработчик реально вызван).

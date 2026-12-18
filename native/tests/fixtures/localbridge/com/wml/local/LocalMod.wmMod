@@ -1,4 +1,6 @@
 pkg com.wml.local
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 mod LocalMod 1.0.0 @game(wmloader, 26.3) @side(both) {
     mount com.wml.local/LocalWatch as watch
