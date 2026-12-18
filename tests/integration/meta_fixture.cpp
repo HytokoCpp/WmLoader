@@ -49,11 +49,12 @@ const std::uint8_t kBinary[32] = {0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07, 0x18
                                   0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07, 0x18,
                                   0x29, 0x3A, 0x4B, 0x5C, 0x6D, 0x7E, 0x8F, 0x90};
 
-std::string buildValid(bool withModName) {
+std::string buildValid(bool withModName, bool withNativeMarker = false) {
     std::string out = "WMTA";
     putU16(out, withModName ? 3 : 2);                  // format: 3 — с именем мода
     putU16(out, withModName ? (1 << 8) | 1 : 4);       // compiler major.minor
-    putU32(out, withModName ? 1u : 0u);                // flags: бит 0 — aggregates-by-pointer
+    putU32(out, (withModName ? 1u : 0u) | (withNativeMarker ? 2u : 0u));
+    // flags: бит 0 — aggregates-by-pointer, бит 1 — native-маркер в funcs
     putStr(out, "aarch64-apple-darwin27.2.0");         // target
     putStr(out, "libFixtureMod.dylib");                 // library
     if (withModName) putStr(out, "FixtureMod");        // mod
@@ -106,6 +107,11 @@ std::string buildValid(bool withModName) {
     putStr(out, "none");
     putStr(out, "");
     out.push_back(0);
+    if (withNativeMarker) {
+        putU32(out, 1);                                // kind=1 — native
+        putStr(out, "thermo_read");                    // C-символ
+        putStr(out, "thermo");                         // библиотека
+    }
 
     putU32(out, 0);                                    // vtables
 
@@ -151,7 +157,9 @@ int main(int argc, char** argv) {
         data[4] = static_cast<char>(4);                  // u16 fmt = 4 (такого не будет, но проверим)
         data[5] = static_cast<char>(0);
     } else if (mode == "flags2") {
-        data[8] = static_cast<char>(0x03);               // flags: бит 0 + бит 1 (extended funcs)
+        // flags: бит 0 (aggregates) + бит 1 (native-маркер в funcs); к записи funcs
+        // добавляется хвост kind/cSymbol/library — пересобираем файл целиком.
+        data = buildValid(true, true);
     } else if (mode == "extrab") {
         data += std::string(4, '\x7f');                 // лишние байты после трейлера
     } else if (mode == "flags0") {

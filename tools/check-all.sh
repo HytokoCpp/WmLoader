@@ -96,9 +96,15 @@ fi
 # Компилятор и stdlib нужны для smoke и примеров; ищем до этих шагов.
 wrkmine="${WRKMINE_BIN:-$(command -v wrkmine 2>/dev/null || true)}"
 # Приоритет: WRKMINE_BIN → собранный тег (стабильный формат) → рабочее дерево WrkMine.
-if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine" ]; then
-    wrkmine="$HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine"
-    [ -z "${WRKMINE_STDLIB:-}" ] && export WRKMINE_STDLIB="$HOME/Documents/wrk-tags/v1.1.1/stdlib"
+if [ -z "$wrkmine" ]; then
+    tag_bin=$(ls -1d "$HOME/Documents/wrk-tags"/*/bin/wrkmine 2>/dev/null | sort -V | tail -1)
+    if [ -n "$tag_bin" ]; then
+        wrkmine="$tag_bin"
+        if [ -z "${WRKMINE_STDLIB:-}" ]; then
+            tag_root=$(dirname "$(dirname "$tag_bin")")
+            export WRKMINE_STDLIB="$tag_root/stdlib"
+        fi
+    fi
 fi
 if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/WrkMine/build/wrkmine" ]; then
     wrkmine="$HOME/Documents/WrkMine/build/wrkmine"

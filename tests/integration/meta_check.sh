@@ -74,7 +74,7 @@ fi
 
 echo
 echo "== испорченные меты отвергаются с кодом WM4001"
-for mode in magic format format4 trailer extrab flags0 flags2; do
+for mode in magic format format4 trailer extrab flags0; do
     file="$dir/$mode.wmMeta"
     "$fixture" "$mode" "$file" >/dev/null || bad "генератор фикстуры $mode"
     out=$("$checker" "$file" 2>&1)
@@ -97,13 +97,25 @@ else
 fi
 
 echo
-echo "== зарезервированный бит 1 (extended funcs) отвергается явно"
-out=$("$checker" "$dir/flags2.wmMeta" 2>&1)
-rc=$?
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'расширенные записи funcs'; then
-    ok "flags: бит 1 → «пока не поддерживается»"
+echo "== бит 1 в flags: native-маркер в funcs читается"
+"$fixture" flags2 "$dir/flags2.wmMeta" >/dev/null 2>&1 || bad "генератор фикстуры flags2"
+if out=$("$checker" "$dir/flags2.wmMeta" 2>&1); then
+    if printf '%s\n' "$out" | grep -q '^funcs_extended=yes$' &&
+       printf '%s\n' "$out" | grep -q '^func\[0\]\.kind=1$' &&
+       printf '%s\n' "$out" | grep -q '^func\[0\]\.c_symbol=thermo_read$' &&
+       printf '%s\n' "$out" | grep -q '^func\[0\]\.library=thermo$'; then
+        ok "kind/cSymbol/library доступны, файл с битом 1 читается"
+    else
+        bad "хвост native-маркера разобран неверно" "$out"
+    fi
 else
-    bad "flags: бит 1 не отвергнут явно" "rc=$rc" "$out"
+    bad "файл с битом 1 отвергнут" "$out"
+fi
+plain=$("$checker" "$dir/valid.wmMeta" 2>&1)
+if printf '%s\n' "$plain" | grep -q '^funcs_extended=no$'; then
+    ok "файл без бита 1 читается как раньше (хвоста нет)"
+else
+    bad "файл без бита 1 разобран не так, как раньше" "$plain"
 fi
 
 echo

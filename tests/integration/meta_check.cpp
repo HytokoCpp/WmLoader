@@ -226,9 +226,17 @@ int main(int argc, char** argv) {
         reader.str();
         reader.str();
     }
-    // table 7: funcs
+    // table 7: funcs. При бите 1 в flags записи несут хвост native-маркера:
+    // kind (u32), cSymbol (str), library (str) — см. CHANGELOG, «Контракт .wmMeta».
+    const bool extendedFuncs = (flags & 2u) != 0;
     std::uint32_t funcsCount = 0;
     reader.count(funcsCount);
+    struct FuncTail {
+        std::uint32_t kind = 0;
+        std::string cSymbol;
+        std::string library;
+    };
+    std::vector<FuncTail> funcTails;
     for (std::uint32_t i = 0; reader.error.empty() && i < funcsCount; ++i) {
         reader.str();
         reader.str();
@@ -236,6 +244,13 @@ int main(int argc, char** argv) {
         reader.str();
         if (!reader.need(1)) break;
         ++reader.pos;
+        if (extendedFuncs) {
+            FuncTail tail;
+            tail.kind = reader.u32();
+            tail.cSymbol = reader.str();
+            tail.library = reader.str();
+            funcTails.push_back(tail);
+        }
     }
     // table 8: vtables
     std::uint32_t vtablesCount = 0;
@@ -302,16 +317,13 @@ int main(int argc, char** argv) {
     std::printf("resolved=%u\n", resolvedCount);
     std::printf("size=%zu\n", reader.size);
     std::printf("trailer=ok\n");
-
-    // Бит 1 зарезервирован под расширенные записи funcs (kind/cSymbol/library).
-    // Пока ядро его не поддерживает, такой файл нельзя разбирать «как обычный»:
-    // хвост записей сдвинет все следующие таблицы.
-    if ((flags & 2u) != 0) {
-        std::printf("WM4001: flags=0x%x: расширенные записи funcs (бит 1) пока не поддерживаются"
-                    " — нужен загрузчик новее\n",
-                    flags);
-        return 1;
+    std::printf("funcs_extended=%s\n", (flags & 2u) != 0 ? "yes" : "no");
+    for (std::size_t i = 0; i < funcTails.size(); ++i) {
+        std::printf("func[%zu].kind=%u\n", i, funcTails[i].kind);
+        std::printf("func[%zu].c_symbol=%s\n", i, funcTails[i].cSymbol.c_str());
+        std::printf("func[%zu].library=%s\n", i, funcTails[i].library.c_str());
     }
+
     if (format >= 3 && (flags & 1u) == 0) {
         std::printf("WM4001: flags=0x%x без бита aggregates-by-pointer (мод собран до ABI v1.1.0)\n",
                     flags);
