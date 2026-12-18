@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Hytoko_cpp
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
+#
+# Установка и удаление: `wmprofile install` раскладывает артефакты, конфиг и профиль в
+# домашний каталог загрузчика, `uninstall --purge` убирает всё до пустого каталога.
+# Работает в песочнице: minecraft-home — временный каталог со ссылками на настоящие
+# versions/ и libraries, в лаунчер ничего не пишется (--no-launcher-install).
+set -u
+
+wmprofile=""
+minecraft_home=""
+loader_jar=""
+agent_jar=""
+work=""
+
+usage() {
+    echo "usage: install_check.sh --wmprofile <bin> --minecraft-home <dir> --loader-jar <jar>"
+    echo "                       [--agent-jar <jar>] --work <dir>"
+    exit 2
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --wmprofile) wmprofile="$2"; shift 2 ;;
+        --minecraft-home) minecraft_home="$2"; shift 2 ;;
+        --loader-jar) loader_jar="$2"; shift 2 ;;
+        --agent-jar) agent_jar="$2"; shift 2 ;;
+        --work) work="$2"; shift 2 ;;
+        *) usage ;;
+    esac
+done
+
+[ -n "$wmprofile" ] && [ -n "$minecraft_home" ] && [ -n "$work" ] || usage
+if [ ! -d "$minecraft_home/versions" ]; then
+    echo "SKIP: установленного Minecraft нет"
+    exit 77
+fi
+if [ -z "$loader_jar" ] || [ ! -f "$loader_jar" ]; then
+    echo "SKIP: нет jar загрузчика; соберите -DWMLOADER_BUILD_JAVA=ON"
+    exit 77
+fi
+[ -n "$agent_jar" ] && [ -f "$agent_jar" ] || agent_jar="$loader_jar"
+
+pass=0
+fail=0
+ok() { echo "ok   $1"; pass=$((pass + 1)); }
+bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" 2>/dev/null; fail=$((fail + 1)); }
+
+sandbox="$work/minecraft"
+home="$work/loader-home"
+rm -rf "$work" && mkdir -p "$sandbox" || exit 1
+ln -s "$minecraft_home/versions" "$sandbox/versions"
+ln -s "$minecraft_home/libraries" "$sandbox/libraries"
+[ -d "$minecraft_home/assets" ] && ln -s "$minecraft_home/assets" "$sandbox/assets"
+
+echo "== dry-run ничего не создаёт"
+if out=$("$wmprofile" install --dry-run --minecraft-home "$sandbox" --home "$home" \
+        --loader-jar "$loader_jar" --agent-jar "$agent_jar" 2>&1); then
+    printf '%s\n' "$out" | grep -q '\[dry-run\]' && ok "dry-run печатает план"
+else
+    bad "dry-run упал" "$out"
+fi
+if [ -e "$home" ]; then bad "dry-run создал каталог $home"; else ok "dry-run не создал ни одного файла"; fi
+
+echo
+echo "== установка"
+if ! out=$("$wmprofile" install --minecraft-home "$sandbox" --home "$home" \
+        --no-launcher-install --loader-jar "$loader_jar" --agent-jar "$agent_jar" 2>&1); then
+    bad "install упал" "$out"
+    echo "install: $pass ok, $fail fail"
+    exit 1
+fi
+printf '%s\n' "$out" | sed 's/^/     /'
+for expected in wmloader.jar wmloader.json installed.json; do
+    if [ -f "$home/$expected" ]; then ok "есть $expected"; else bad "нет $expected"; fi
+done
+profile_count=$(find "$home/profiles" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
+if [ "$profile_count" -ge 1 ]; then ok "профиль версии скопирован в profiles/"; else bad "нет профиля в profiles/"; fi
+if grep -q '"contentProviders"' "$home/wmloader.json" 2>/dev/null; then
+    ok "wmloader.json содержит ожидаемые ключи"
+else
+    bad "wmloader.json без contentProviders" "$(cat "$home/wmloader.json" 2>/dev/null)"
+fi
+if grep -q 'org.wmloader:wmloader' "$home/profiles"/*.json 2>/dev/null; then
+    ok "в профиле есть наша библиотека"
+else
+    bad "в профиле нет библиотеки org.wmloader"
+fi
+
+echo
+echo "== повторная установка не перезаписывает конфиг без --force"
+if out=$("$wmprofile" install --minecraft-home "$sandbox" --home "$home" \
+        --no-launcher-install --loader-jar "$loader_jar" --agent-jar "$agent_jar" 2>&1); then
+    if printf '%s\n' "$out" | grep -q 'уже существует'; then
+        ok "конфиг защищён от перезаписи"
+    else
+        bad "повторная установка молча перезаписала конфиг" "$out"
+    fi
+else
+    bad "повторная установка упала" "$out"
+fi
+
+echo
+echo "== удаление"
+if out=$("$wmprofile" uninstall --home "$home" --purge 2>&1); then
+    printf '%s\n' "$out" | tail -2 | sed 's/^/     /'
+    if [ -e "$home" ]; then
+        bad "после uninstall --purge остались файлы" "$(find "$home" | head -5)"
+    else
+        ok "uninstall --purge убрал всё"
+    fi
+else
+    bad "uninstall упал" "$out"
+fi
+
+echo
+echo "install: $pass ok, $fail fail"
+[ "$fail" -eq 0 ]

@@ -59,6 +59,23 @@ cmake -G Ninja -S WmLoader -B /tmp/wmlo5-build \
 git config core.hooksPath tools/git-hooks
 ```
 
+## Установка
+
+```bash
+# из dist/ (или из build/: --loader-jar/--agent-jar/--native-lib можно указать явно)
+tools/install.sh --minecraft-home "$HOME/Library/Application Support/minecraft" \
+                 --prism                      # профиль и для Prism тоже
+tools/install.sh --dry-run                    # только показать план
+tools/install.sh --mods build/example/mods    # заодно скопировать готовые моды
+```
+
+`install` проверяет предусловия (Java нужной версии, наличие WrkMine и `WRKMINE_STDLIB` —
+предупреждением), раскладывает `wmloader.jar`, ядро и конфиг в `<minecraft-home>/wmloader`,
+генерирует профиль запуска (`wmloader-<версия>`) и копирует его в `<home>/profiles`.
+`--no-launcher-install` оставляет профиль только в домашнем каталоге загрузчика,
+`--uninstall`/`wmprofile uninstall --purge` убирают всё поставленное по манифесту
+`installed.json`.
+
 ## Сборка и тесты одной командой
 
 ```bash

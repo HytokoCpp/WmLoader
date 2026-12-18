@@ -100,3 +100,14 @@ add_test(NAME integration.profile
                  --work "${CMAKE_CURRENT_BINARY_DIR}/profile-work")
 set_tests_properties(integration.profile PROPERTIES
   LABELS "profile" TIMEOUT 600 SKIP_RETURN_CODE 77)
+
+# Установка и удаление загрузчика в песочнице (в лаунчер ничего не пишется).
+add_test(NAME integration.install
+         COMMAND ${WMLOADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/integration/install_check.sh
+                 --wmprofile $<TARGET_FILE:wmprofile>
+                 --minecraft-home "$ENV{HOME}/Library/Application Support/minecraft"
+                 --loader-jar "${WMLOADER_JAVA_JAR}"
+                 --agent-jar "${CMAKE_BINARY_DIR}/java/wmloader-agent.jar"
+                 --work "${CMAKE_CURRENT_BINARY_DIR}/install-work")
+set_tests_properties(integration.install PROPERTIES
+  LABELS "profile" TIMEOUT 300 SKIP_RETURN_CODE 77)
