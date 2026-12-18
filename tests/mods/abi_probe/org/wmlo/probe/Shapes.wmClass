@@ -1,0 +1,18 @@
+pkg org.wmlo.probe
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+class Shapes {
+    fun sumPair(p: Pair) -> f64 {
+        return p.x + p.y
+    }
+
+    fun sumTriple(t: Triple) -> i32 {
+        return t.a + t.b + t.c
+    }
+
+    fun sumMixed(m: Mixed) -> f64 {
+        return (m.a as f64) + (m.b as f64)
+    }
+}

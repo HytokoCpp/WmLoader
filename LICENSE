@@ -1,0 +1,75 @@
+WmLoader Source-Available License, Version 1.0
+Copyright (c) 2026 Bogdan Hytokovich. All rights reserved.
+
+This license covers the WmLoader project only: the loader itself, its launcher profile
+generator, tests, build scripts and documentation. The WrkMine language and its compiler are
+a separate project of the same author and are not part of the Work; this license gives no
+rights in Minecraft or in Mojang's code either.
+
+1. Definitions.
+
+   "Work" — the WmLoader project: source code, build scripts, launcher profile generator,
+   tests, documentation and the accompanying NOTICE file.
+
+   "Fork" — any modified, translated, extended or reduced copy of the Work, and any
+   loader that reuses a substantial part of the Work's code or of its on-disk formats
+   (WMTA manifest handling, mod cache layout, launch profile layout).
+
+   "You" — the individual or legal entity exercising rights under this license.
+
+2. Grant.
+
+   You may read, study, build and run the Work, and modify it for your own use on machines
+   and servers you own or control, including to load and run mods you wrote together with
+   Minecraft.
+
+3. No redistribution of forks.
+
+   You may not publish, distribute, sublicense, sell, rent, host as a service, or otherwise
+   make available the Work or any Fork, in source or binary form. Two exceptions:
+
+   (a) unmodified binaries of the Work, distributed together with mods that you wrote for
+       the Work, keeping this license and the NOTICE file intact;
+
+   (b) unmodified pre-release binaries given to your own testers under this same license.
+
+4. Names.
+
+   Forks and other derivatives may not use the names "WmLoader" or "WrkMine", nor the
+   author's name, in a way that suggests endorsement or official status.
+
+5. Contributions.
+
+   By submitting a patch you grant the author a perpetual, worldwide, royalty-free,
+   irrevocable license to use, modify and relicense your contribution as part of the Work,
+   and you confirm that you have the right to grant it.
+
+6. Third-party components.
+
+   The NOTICE file lists components that the Work uses or refers to. Those components stay
+   under their own licenses; this license does not extend to them. Minecraft and Mojang's
+   code are not distributed with the Work, and no rights in them are granted here. No
+   trademark rights are granted.
+
+7. The WrkMine language and compiler are a separate project.
+
+   WrkMine is the author's own language and compiler. It is not part of the Work, and the
+   Work does not modify it: WmLoader only invokes a WrkMine installation and reads the
+   artifacts it produces. Rights in WrkMine are governed by its author's own decisions, not
+   by this license. This license places no restriction on writing mods in WrkMine, and no
+   restriction on using or copying WrkMine code for personal use.
+
+8. Termination.
+
+   Rights under section 2 end automatically on breach of sections 3, 4 or 7. Sections 3-7
+   and 9-10 survive termination.
+
+9. Warranty and liability.
+
+   The Work is provided "as is", without warranty of any kind, express or implied. The
+   author is not liable for any damages arising from its use, including damage to game
+   worlds, saves, mods or other data.
+
+10. Patents.
+
+    No patent license is granted except the minimum needed to exercise section 2.

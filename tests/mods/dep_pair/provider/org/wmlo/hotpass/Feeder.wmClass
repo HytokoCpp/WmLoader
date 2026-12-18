@@ -1,0 +1,12 @@
+pkg org.wmlo.hotpass
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+class Feeder {
+    val gain: f64 = 2.0
+
+    pub fun rate(x: f64) -> f64 {
+        return x * gain
+    }
+}

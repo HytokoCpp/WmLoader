@@ -1,0 +1,33 @@
+pkg org.wmlo.probe
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+class Probe {
+    val base: f64 = 1.5
+
+    fun sumSmall(s: Small) -> i32 {
+        return s.a + s.b
+    }
+
+    fun sumLarge(l: Large) -> f64 {
+        return l.x + l.y + l.z + base
+    }
+
+    fun makeSmall(a: i32, b: i32) -> Small {
+        return Small(a: a, b: b)
+    }
+
+    fun makeLarge(x: f64, y: f64, z: f64) -> Large {
+        return Large(x: x, y: y, z: z)
+    }
+
+    fun addBase(s: Small) -> i32 {
+        return s.a + s.b + (base as i32)
+    }
+
+    fun pick(flag: u8, s: Small, l: Large) -> f64 {
+        if flag == 0 { return s.a as f64 }
+        return l.x
+    }
+}

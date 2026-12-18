@@ -1,0 +1,10 @@
+pkg org.wmlo.probe
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+struct Triple {
+    pub a: i32 = 0
+    pub b: i32 = 0
+    pub c: i32 = 0
+}

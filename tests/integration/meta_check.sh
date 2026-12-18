@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+# Строгость парсера WMTA/2 без компилятора (отчёт WMLO-5, §4.1 T3, §4.5).
+#
+# Фикстуры строит wmlo_meta_fixture по формату src/meta.cpp WrkMine. Проверяем, что
+# wmlo_meta_check принимает валидный файл и отказывает каждому испорченному — включая
+# усечённые: `wrkmine meta --dump` такие принимает молча (проверено, отчёт §4.5), и это
+# ровно та дыра, которую загрузчик не должен повторить.
+set -u
+
+fixture=""
+checker=""
+work=""
+
+usage() {
+    echo "usage: meta_check.sh --fixture <wmlo_meta_fixture> --meta-check <wmlo_meta_check> --work <dir>"
+    exit 2
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --fixture) fixture="$2"; shift 2 ;;
+        --meta-check) checker="$2"; shift 2 ;;
+        --work) work="$2"; shift 2 ;;
+        *) usage ;;
+    esac
+done
+
+[ -n "$fixture" ] && [ -n "$checker" ] && [ -n "$work" ] || usage
+[ -x "$fixture" ] || { echo "FAIL нет генератора фикстур: $fixture"; exit 1; }
+[ -x "$checker" ] || { echo "FAIL нет проверяющего: $checker"; exit 1; }
+
+pass=0
+fail=0
+ok() { echo "ok   $1"; pass=$((pass + 1)); }
+bad() { echo "FAIL $1"; shift; printf '     %s\n' "$@"; fail=$((fail + 1)); }
+
+rm -rf "$work/meta"; mkdir -p "$work/meta" || exit 1
+dir="$work/meta"
+
+echo "== валидная фикстура принимается"
+"$fixture" valid "$dir/valid.wmMeta" >/dev/null || bad "генератор фикстур не отработал"
+if out=$("$checker" "$dir/valid.wmMeta" 2>&1); then
+    if printf '%s\n' "$out" | grep -q '^trailer=ok$' &&
+       printf '%s\n' "$out" | grep -q '^format=WMTA/3$' &&
+       printf '%s\n' "$out" | grep -q '^mod=FixtureMod$' &&
+       printf '%s\n' "$out" | grep -q '^library=libFixtureMod.dylib$' &&
+       printf '%s\n' "$out" | grep -q '^package=org.wmlo.fixture 1.0.0$' &&
+       printf '%s\n' "$out" | grep -q '^types=1$' &&
+       printf '%s\n' "$out" | grep -q '^resolved=1$'; then
+        ok "валидная мета WMTA/3 разобрана полностью (заголовок, 9 таблиц, трейлер)"
+    else
+        bad "валидная мета разобрана неверно" "$out"
+    fi
+else
+    bad "валидная мета отвергнута" "$out"
+fi
+
+echo
+echo "== мета старого формата WMTA/2 тоже принимается"
+"$fixture" valid2 "$dir/valid2.wmMeta" >/dev/null || bad "генератор фикстуры valid2"
+if out=$("$checker" "$dir/valid2.wmMeta" 2>&1); then
+    if printf '%s\n' "$out" | grep -q '^format=WMTA/2$' &&
+       printf '%s\n' "$out" | grep -q '^trailer=ok$'; then
+        ok "WMTA/2 разобран (обратная совместимость формата)"
+    else
+        bad "WMTA/2 разобран неверно" "$out"
+    fi
+else
+    bad "WMTA/2 отвергнут" "$out"
+fi
+
+echo
+echo "== испорченные меты отвергаются с кодом WM4001"
+for mode in magic format trailer; do
+    file="$dir/$mode.wmMeta"
+    "$fixture" "$mode" "$file" >/dev/null || bad "генератор фикстуры $mode"
+    out=$("$checker" "$file" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'WM4001'; then
+        ok "$mode → отказ: $(printf '%s\n' "$out" | head -1)"
+    else
+        bad "$mode не отвергнут" "rc=$rc" "$out"
+    fi
+done
+
+echo
+echo "== усечённые меты отвергаются на любой длине"
+total=$("$fixture" valid "$dir/valid.wmMeta" >/dev/null; /usr/bin/stat -f %z "$dir/valid.wmMeta")
+for length in 4 12 20 60 120 200 400 1000; do
+    if [ "$length" -ge "$total" ]; then continue; fi
+    file="$dir/trunc_$length.wmMeta"
+    "$fixture" "truncate:$length" "$file" >/dev/null || { bad "генератор truncate:$length"; continue; }
+    out=$("$checker" "$file" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'WM4001'; then
+        ok "truncate:$length → отказ"
+    else
+        bad "усечённая мета ($length байт) принята" "rc=$rc" "$out"
+    fi
+done
+
+echo
+echo "meta_check: $pass ok, $fail fail"
+[ "$fail" -eq 0 ]

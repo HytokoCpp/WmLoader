@@ -1,0 +1,14 @@
+pkg org.wmlo.probec
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+use org.wmlo.hotpass 1.0 -> Feeder
+
+mod Probe2Mod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    requires org.wmlo.hotpass 1.0
+    on load ignite
+
+    fun ignite() -> void {
+    }
+}

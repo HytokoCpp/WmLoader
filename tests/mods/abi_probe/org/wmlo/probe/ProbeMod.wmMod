@@ -1,0 +1,15 @@
+pkg org.wmlo.probe
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+mod ProbeMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    on load ignite
+    on unload quench
+
+    fun ignite() -> void {
+    }
+
+    fun quench() -> void {
+    }
+}

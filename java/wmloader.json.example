@@ -1,0 +1,11 @@
+{
+  "profile": "minecraft-26.3",
+  "profilesDir": "profiles",
+  "modsDir": "mods",
+  "nativeLib": "libwmloader.dylib",
+  "mode": "agent",
+  "side": "client",
+  "strict": false,
+  "verify": true,
+  "contentProviders": []
+}

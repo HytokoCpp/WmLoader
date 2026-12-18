@@ -1,0 +1,33 @@
+# Сборка и рабочие каталоги тестов
+build/
+dist/
+out/
+/tmp/
+*.o
+*.obj
+*.dylib
+*.so
+*.dll
+*.a
+*.dSYM/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+compile_commands.json
+
+# Артефакты Java-сборки (их печёт java/build.sh)
+java/*.jar
+java/out/
+java/**/build/
+java/.gradle/
+
+# Локальная конфигурация загрузчика и пути машины
+wmloader.json
+logs/
+cmake/local-paths.cmake
+
+# macOS
+.DS_Store
+
+# ВАЖНО: third_party/asm/*.jar в репозитории остаются — это вендоренный офлайн-комплект
+# ASM 9.11.1, без него Java-часть не соберётся без сети (см. third_party/asm/README.md).

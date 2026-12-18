@@ -1,0 +1,7 @@
+# Локальные пути машины — скопируйте в cmake/local-paths.cmake (файл в .gitignore).
+# Значения ниже — пример для этой машины; в репозиторий они не попадают.
+
+set(WMLOADER_WRKMINE_ROOT "$ENV{HOME}/Documents/WrkMine")
+# set(WMLOADER_WRKMINE_BIN "${WMLOADER_WRKMINE_ROOT}/build/wrkmine")
+# set(WMLOADER_WRKMINE_STDLIB "${WMLOADER_WRKMINE_ROOT}/stdlib")
+# set(WMLOADER_JAVA_DIR "$ENV{HOME}/Java/JDKs/jdk-25.0.2")

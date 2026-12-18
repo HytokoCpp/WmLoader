@@ -1,0 +1,11 @@
+pkg org.wmlo.hotpass
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+mod HotPass 1.0.0 @game(wmloader, 26.3) @side(both) {
+    on load ignite
+
+    fun ignite() -> void {
+    }
+}
