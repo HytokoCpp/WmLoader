@@ -4,7 +4,7 @@
 # Кулинарная книга: готовые рецепты
 
 Десять рецептов, с которых начинают писать моды. Каждый фрагмент собран и прогнан на этой
-машине (WrkMine 1.1.1, macOS arm64); где что-то ещё не работает — так и написано.
+машине (WrkMine 1.1.4, macOS arm64); где что-то ещё не работает — так и написано.
 
 Как проверить любой рецепт у себя:
 
@@ -53,15 +53,40 @@ PASS  у состояний блока есть id
 
 ## 2. Предмет с обработчиком использования
 
-**Что получится:** пока ничего — **ждёт Java-стороны**.
+**Что получится:** когда игрок использует предмет, мод решает, тратить его или нет: обработчик
+с `@prio` и `@cancel` может отменить использование. Мод-сторона готова; в игре событие пока не
+публикуется — **ждёт публикатора на стороне Java**.
 
-Предмет объявить можно (рецепт 1), но событие его использования до мода не доходит: в текущей
-сборке Java-сторона публикует только тик, а записи `EVENT` для `item.use*` не отправляет.
-Профиль знает точки `item.use`, `item.use-on`, `item.finish-use` — на них висит трансформер,
-но канал «игра → мод» для них ещё не подключён.
+```text
+pkg org.example.use
 
-Что будет, когда заработает: обработчик на нагрузке вида `ItemUseEvent` в `.wmEvent` с полем
-`item`/`player`, привязка номера через `events` в конфиге. Пока полагаться не на что.
+use std.io -> note
+
+event UseWatch on UseEvent @prio(10) @cancel {
+    atomic var refusals: u32 = 0
+
+    fun handle(e: UseEvent) -> void !io {
+        if e.player == 0 {
+            return
+        }
+        refusals = refusals + 1
+        e.cancelled = 1
+        note("use: использование отменено, отказов {refusals}")
+    }
+}
+```
+
+`UseEvent` — класс с полями `player`, `cancelled` (как в `examples/flagship`, файл
+`UseWatch.wmEvent`). Приоритет `10` значит «решаю раньше остальных», `@cancel` — «могу
+отменить», а отмена видна ядру в `EVENT_RESULT.cancelled` и Java-стороне.
+
+Что проверено: мод собирается и через хост отрабатывает сценарий целиком
+(`examples/flagship/selftest.sh` — `событие использования: фонарь зажжён на 400 тиков`,
+`кулдаун и день отменяют использование (@cancel, cancelled=1 ×2)`).
+
+**Пока нет:** в игре Java-сторона не публикует `EVENT` для `item.use*` — в серверном прогоне
+мод получит только тик. Когда публикатор появится, рецепт заработает без правок в моде: профиль
+уже знает точки `item.use`, `item.use-on`, `item.finish-use`.
 
 ## 3. Отмена атаки или урона
 
@@ -181,18 +206,71 @@ sched: сработал #3 на 2040 мс
 
 ## 5. Чтение снимка мира (позиция игрока, время суток)
 
-**Что получится:** пока ничего — **ждёт публикации снимка**.
+**Что получится:** мод в тике читает кадр мира — позицию игрока, время суток — и пишет в лог
+человеческие строки. Кадр публикует Java-сторона, мод всегда видит его целиком.
 
-Ядро умеет держать снимок мира (`wml_snapshot_begin/set_i64/set_f64/commit`, чтение —
-`wml_query(key)` и команда `wml.snapshot_get`), но:
+Метода чтения в мосте `Wm` нет, поэтому мод объявляет свой `.wmLink` (`Wm.wmLink` в
+`examples/read-world`):
 
-* Java-сторона снимок не публикует (в текущей сборке нет кода, который зовёт `wml_snapshot_*`
-  по тику), поэтому любой ключ вернёт `WML_ERR_STATE`;
-* из мода снимка не достать и потом: в мосте `Wm` метода чтения нет.
+```text
+pkg org.example.world
 
-Когда заработает, в моде это будет вызов моста вида `Wm.query(key)`; ключи 0…1023, соответствие
-«ключ → что за значение» задаёт сторона, которая снимок пишет. Проверить себя заранее можно
-так: если `Wm.query` не компилируется — снимок ещё не подключён, и полагаться на него нельзя.
+native Wm from "/path/to/libwmloader.dylib" 1.0 @abi(c) {
+    pub fun query(key: i32, out: I64Box) -> i32 @native("wml_query") !io
+    pub fun queryF64(key: i32, out: F64Box) -> i32 @native("wml_query_f64") !io
+}
+```
+
+Приёмники — классы из одного поля (`I64Box { pub var value: i64 = 0 }`), потому что класс в
+WrkMine передаётся указателем. Ключи — из таблицы `native/api/snapshot.tsv`:
+
+| Ключ | Поле | Тип |
+|---|---|---|
+| 1 | `tick` | i64 |
+| 3 | `day_time` (0…23999) | i64 |
+| 8 | `player_present` (1 — игрок есть) | i64 |
+| 20–22 | `px`, `py`, `pz` | f64 |
+| 23–24 | `yaw`, `pitch` | f64 |
+| 25–26 | `health`, `max_health` | f64 |
+
+```text
+event WorldRead on TickPayload @prio(0) {
+    val present: I64Box
+    val dayTime: I64Box
+    val pos: F64Box
+
+    fun handle(e: TickPayload) -> void !io {
+        if Wm.query(8i32, present) != 0i32 {
+            note("world: снимок ещё не публиковался")
+            return
+        }
+        if present.value == 0i64 {
+            note("world: локального игрока в кадре нет")
+            return
+        }
+        if Wm.query(3i32, dayTime) != 0i32 {
+            note("world: в кадре нет day_time")
+            return
+        }
+        if Wm.queryF64(20i32, pos) != 0i32 {
+            return
+        }
+        note("world: день {dayTime.value}, x={pos.value}")
+    }
+}
+```
+
+Проверено (`examples/read-world/selftest.sh`, кадры публикует хост):
+
+```
+ok   хост опубликовал 3 кадра снимка (begin → set → commit)
+ok   мод прочитал кадр 1: (128.5, 64, -300.25), время 6000
+ok   кадр без игрока: мод не выдумывает координаты
+```
+
+**Пока нет:** в самой игре кадр пока никто не публикует — Java-сторона снимок не собирает.
+`Wm.query` вернёт `-16` (`WML_ERR_STATE`), и мод честно скажет «снимок ещё не публиковался».
+Ключ `publishSnapshot` в конфиге загрузчика уже есть, но кода за ним пока нет.
 
 ## 6. Логирование в журнал загрузчика
 
@@ -274,8 +352,10 @@ mod BridgeMod 1.0.0 @game(minecraft, 26.3) @side(both) {
 }
 ```
 
-Два условия: импорт **с версией** (`use org.wmloader.api 1.0 -> …`) и `requires` в манифесте.
-Импорт без версии ломается в рантайме (см. [troubleshooting.md](troubleshooting.md)).
+Два условия: `requires org.wmloader.api 1.0` в манифесте и импорт `use org.wmloader.api -> Wm`
+(версию в `use` можно не писать — с WrkMine ≥ 1.1.4 диапазон берётся из `requires`).
+Пакет `org.wmloader.api` должен быть собран компилятором ≥ 1.1.2, иначе члены моста не
+находятся (см. [troubleshooting.md](troubleshooting.md)).
 
 Проверено:
 
@@ -290,46 +370,61 @@ bridge: событие, value=41, всего 2
 
 ## 8. Собственная команда из мода в игру (`wml_submit`)
 
-**Что получится:** мод ставит команду в обратное кольцо, её забирает Java-сторона; сегодня —
-команда уходит, ответа мод не видит.
+**Что получится:** мод раз в тик спрашивает игру («сколько сейчас тиков?»), на следующем тике
+забирает ответ и пишет его в лог. Это единственный канал «мод → игра».
+
+Свой `.wmLink` (`Cmd.wmLink` в `examples/world-cmd`):
 
 ```text
-pkg org.example.submit
+pkg org.example.world
 
-use std.io -> note
-use org.wmloader.api 1.0 -> Wm
-
-mod SubmitMod 1.0.0 @game(minecraft, 26.3) @side(both) {
-    requires org.wmloader.api 1.0
-
-    on load ask
-    on unload bye
-
-    fun ask() -> void !io {
-        val seq = Wm.submit(1, 20, 22)
-        note("submit: команда поставлена, seq={seq}")
-    }
-
-    fun bye() -> void { }
+native Cmd from "/path/to/libwmloader.dylib" 1.0 @abi(c) {
+    pub fun submit(desc: i32, a: i64, b: i64) -> i32 @native("wml_submit3") !io
+    pub fun takeResult(seq: i32, status: StatusBox, value: ValueBox) -> i32 @native("wml_take_result") !io
 }
 ```
 
-Что происходит на самом деле (проверено хостом, который играет роль Java-стороны):
+Дескрипторы команд ядра: `1` echo (`a + b`), `2` `snapshot_get(key)`, `3` `snapshot_tick`,
+`4` `mod_count`, `5` `subscriber_count`, `6` `generation`.
+
+```text
+event CmdTick on TickPayload @prio(0) {
+    val value: ValueBox
+    val status: StatusBox
+
+    atomic var pending: i32 = -1
+
+    fun handle(e: TickPayload) -> void !io {
+        if pending >= 0i32 {
+            if Cmd.takeResult(pending, status, value) == 0i32 {
+                note("cmd: ответ на запрос {pending}: {value.value} (статус {status.value})")
+                pending = -1i32
+            }
+        }
+        if pending < 0i32 {
+            val seq = Cmd.submit(3i32, 0i64, 0i64)
+            if seq >= 0i32 {
+                pending = seq
+            }
+        }
+    }
+}
+```
+
+Проверено (`examples/world-cmd/selftest.sh`, роль Java-стороны играет хост):
 
 ```
-submit: команда поставлена, seq=1
-N2J kind=0x0002 seq=1 len=24
-  CALL desc=1 argc=2 a=20 b=22
-  Java ответил wml_complete(seq=1) rc=0 value=42
+ok   submit: мод поставил команду и получил номер запроса
+ok   обратное кольцо: команда видна как CALL {desc=1, args=40,2} (5 раз)
+ok   ответ Java: wml_execute + wml_complete (5 раз, value=42)
+ok   take_result: мод забрал ответ по номеру запроса
+ok   цепочка идёт каждый тик: 4 запроса, 4 ответа
 ```
 
-То есть протокол такой: мод пишет `CALL {descId, argc, args…}` в обратное кольцо, Java читает,
-исполняет и отвечает `wml_complete(seq, status, value)`.
-
-**Пока нет:** в собранном загрузчике Java-сторона эти `CALL` только считает и не отвечает, а
-прочитать ответ из мода нечем — `take_result` в мосте нет. Плюс набор команд фиксирован
-(`1` echo, `2` snapshot_get, `3` snapshot_tick, `4` mod_count, `5` subscriber_count,
-`6` generation): зарегистрировать свою команду с обработчиком на стороне игры нельзя.
+**Пока нет:** в игре ответа не будет — `CALL` мода в обратном кольце Java-сторона только
+считает и выбрасывает, `wml_complete` не зовётся. Поэтому `takeResult` будет возвращать
+`WML_ERR_STATE` до тех пор, пока на стороне Java не появится обработчик команд мода. Набор
+дескрипторов фиксирован — зарегистрировать свою команду нельзя.
 
 ## 9. Состояние и счётчик в обработчике
 
@@ -449,7 +544,7 @@ selfu: on unload выполнен
 
 | Рецепт | Состояние |
 |---|---|
-| предмет с обработчиком использования | Java не публикует `item.use*` — событие до мода не доходит |
-| чтение снимка мира | Java не публикует снимок; из моста `wml_query` не вызвать |
+| предмет с обработчиком использования | мод готов (`examples/flagship`), но Java не публикует `item.use*` — в игре событие не приходит |
+| чтение снимка мира | мод читает (`examples/read-world`), но Java не публикует кадр — `Wm.query` вернёт `-16` |
+| собственная команда с ответом | мод спрашивает и забирает ответ (`examples/world-cmd`), но в игре Java не отвечает на `CALL` мода |
 | выпадающий при разрушении предмет | нужен loot table/свой класс блока — рецепта нет |
-| собственная команда с ответом в мод | Java не отвечает на `CALL` мода, `take_result` в мосте нет |

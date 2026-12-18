@@ -10,7 +10,7 @@
 #   wml_build_mod <src-dir> <out-dir>
 #
 # Переменные окружения (все необязательные):
-#   WRKMINE_BIN           путь к компилятору (по умолчанию ~/Documents/wrk-tags/v1.1.2/bin/wrkmine)
+#   WRKMINE_BIN           путь к компилятору (по умолчанию ~/Documents/wrk-tags/v1.1.4/build/wrkmine)
 #   WRKMINE_STDLIB        каталог stdlib WrkMine
 #   WMLOADER_CORE_BUILD   каталог сборки ядра (по умолчанию $TMPDIR/wmlo-examples-core)
 #   WMLOADER_WORK         рабочий каталог примера (по умолчанию $TMPDIR/wmlo-example-<имя>)
@@ -39,8 +39,8 @@ wml_prepare() {
 
     # По умолчанию — компилятор из тега (стабильный контракт), рабочее дерево WrkMine
     # берётся только если тега нет.
-    local candidates="${WRKMINE_BIN:-} $HOME/Documents/wrk-tags/v1.1.2/bin/wrkmine \
-$HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine $HOME/Documents/WrkMine/build/wrkmine"
+    local candidates="${WRKMINE_BIN:-} $HOME/Documents/wrk-tags/v1.1.4/build/wrkmine \
+$HOME/Documents/wrk-tags/v1.1.2/bin/wrkmine $HOME/Documents/WrkMine/build/wrkmine"
     wml_wrkmine=""
     for candidate in $candidates; do
         if [ -n "$candidate" ] && [ -x "$candidate" ]; then
@@ -53,7 +53,14 @@ $HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine $HOME/Documents/WrkMine/build/wrkmin
     fi
     [ -n "$wml_wrkmine" ] || wml_die "компилятор WrkMine не найден — задайте WRKMINE_BIN"
 
-    wml_stdlib=${WRKMINE_STDLIB:-$(cd "$(dirname "$wml_wrkmine")/.." && pwd)/stdlib}
+    # stdlib по умолчанию — из установки WrkMine (если есть), иначе рядом с бинарём тега.
+    wml_stdlib=${WRKMINE_STDLIB:-}
+    if [ -z "$wml_stdlib" ] && [ -d "$HOME/Documents/WrkMine/stdlib" ]; then
+        wml_stdlib="$HOME/Documents/WrkMine/stdlib"
+    fi
+    if [ -z "$wml_stdlib" ]; then
+        wml_stdlib=$(cd "$(dirname "$wml_wrkmine")/.." && pwd)/stdlib
+    fi
     if [ -d "$wml_stdlib" ]; then
         export WRKMINE_STDLIB="$wml_stdlib"
     else
@@ -100,6 +107,33 @@ wml_build_host() {
             wml_die "хост-харнесс не собрался"
     fi
     wml_ok "хост собран: $wml_host"
+}
+
+# Пакет `org.wmloader.api` из store — для примеров, которые зовут мост ядра через
+# официальный API. Компилятор обязан быть >= 1.1.2: в мете старого пакета нет
+# native-обёрток `wm$…$Wm$…`, и вызов моста из мода тогда обрывается.
+wml_ensure_api_store() {
+    wml_store="$wml_work/store"
+    local versioned="$wml_store/org.wmloader.api/1.0.0"
+    if [ -f "$versioned/WmLoaderApi.wmMeta" ]; then
+        export WRKMINE_STORE="$wml_store"
+        return 0
+    fi
+    local src="$wml_work/api-src"
+    rm -rf "$src"
+    cp -R "$wml_repo/native/api/org.wmloader.api" "$src" ||
+        wml_die "не скопировался пакет org.wmloader.api"
+    sed -i '' "s|@WMLOADER_LIB@|$wml_core_lib|g" "$src/org/wmloader/api/Wm.wmLink" ||
+        wml_die "не подставился путь к ядру в Wm.wmLink"
+    if ! "$wml_wrkmine" build "$src" --out "$wml_work/api-out" >"$wml_work/api-build.log" 2>&1; then
+        cat "$wml_work/api-build.log" >&2
+        wml_die "пакет org.wmloader.api не собрался"
+    fi
+    mkdir -p "$versioned"
+    cp "$wml_work/api-out/WmLoaderApi.wmMeta" "$wml_work/api-out/libWmLoaderApi.dylib" \
+        "$versioned/" || wml_die "пакет org.wmloader.api не лёг в store"
+    export WRKMINE_STORE="$wml_store"
+    wml_ok "пакет org.wmloader.api собран в store ($("$wml_wrkmine" --version | head -1))"
 }
 
 # Копия исходников мода в рабочий каталог с подстановкой абсолютного пути к ядру

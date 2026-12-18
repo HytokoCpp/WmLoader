@@ -10,8 +10,8 @@ use std.io -> note
 // ссылочное поле `state` ядро создаёт тем же путём, поэтому `val heartbeat`
 // в ExampleState уже настроен, а счётчик переживает вызовы.
 //
-// Привязка — без алиаса (`wml_bind_event2(id, fqn, NULL)`): с алиасом `mount`
-// экземпляр приходит из `wm_mount$<alias>`, и ссылочные поля в нём нулевые.
+// Привязка — без алиаса (`wml_bind_event2(id, fqn, NULL)`): экземпляр события и
+// его ссылочные поля создаёт ядро (`wm_new`).
 event ExampleTick on TickEvent @prio(0) {
     val state: ExampleState
 

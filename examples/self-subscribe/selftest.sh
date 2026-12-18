@@ -16,8 +16,8 @@ wml_prepare "self-subscribe"
 rm -rf "$wml_work/build" "$wml_work/mods" "$wml_work/log"
 mkdir -p "$wml_work/mods/self-subscribe" || wml_die "нет каталога mods"
 
-wml_stage_mod "$here/mod"
-wml_build_mod "$wml_mod_src" "$wml_work/build"
+wml_ensure_api_store                       # пакет API в store, компилятор >= 1.1.2
+wml_build_mod "$here/mod" "$wml_work/build"
 
 lib="$wml_work/build/libSelfSub.dylib"
 meta="$wml_work/build/SelfSub.wmMeta"
@@ -38,7 +38,7 @@ grep -q 'мод self-subscribe 1.0.0  status=0' "$wml_work/log" ||
     wml_die "ядро не загрузило мод self-subscribe"
 wml_ok "ядро загрузило мод self-subscribe (status=0)"
 
-grep -q 'self-subscribe: подписываюсь сама, без привязки из конфига' "$wml_work/log" ||
+grep -q 'self-subscribe: подписываюсь сама через мост org.wmloader.api' "$wml_work/log" ||
     wml_die "on load не отработал"
 grep -q 'self-subscribe: обработчик HitWatch на событии 1300' "$wml_work/log" ||
     wml_die "мод не сообщил о подписке"

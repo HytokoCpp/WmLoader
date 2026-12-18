@@ -6,6 +6,7 @@
 // Сборка должна работать без сети при наличии third_party/asm.
 
 import groovy.json.JsonSlurper
+import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 plugins {
@@ -276,6 +277,20 @@ fun launchFor(version: String): Launch {
     )
 }
 
+/** CRC файла: кэш бандлера сверяем не только по размеру, иначе подменённый jar не пересоберётся. */
+fun targetCrc(file: File): Long {
+    val crc = CRC32()
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            crc.update(buffer, 0, read)
+        }
+    }
+    return crc.value
+}
+
 fun runDir(): File = file(providers.gradleProperty("runDir").orNull ?: "run")
 
 /**
@@ -295,10 +310,14 @@ fun unwrapBundler(jar: File): File {
         val line = zip.getInputStream(list).bufferedReader().readLines().first { it.isNotBlank() }
         // формат: <hash>\t<id>\t<путь внутри бандлера>
         val inner = line.split("\t").last().trim()
-        val entry = zip.getEntry(inner) ?: throw GradleException("в бандлере $jar нет $inner")
+        // в versions.list путь относительный (26.3/server-26.3.jar), а в архиве запись лежит
+        // под META-INF/versions/…; старые бандлеры кладут ровно по указанному пути
+        val candidates = listOf("META-INF/versions/$inner", inner)
+        val found = candidates.firstNotNullOfOrNull { zip.getEntry(it) }
+            ?: throw GradleException("в бандлере $jar нет ни ${candidates[0]}, ни ${candidates[1]}")
         val target = File(cacheDir, File(inner).name)
-        if (!target.isFile || target.length() != entry.size) {
-            zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+        if (!target.isFile || target.length() != found.size || targetCrc(target) != found.crc) {
+            zip.getInputStream(found).use { input -> target.outputStream().use { input.copyTo(it) } }
             logger.lifecycle("WmLoader: бандлер распакован → ${target.absolutePath}")
         }
         return target
@@ -341,9 +360,19 @@ fun nativeLibrary(): File? {
         val candidate = file(it)
         if (candidate.isFile) return candidate
     }
-    val roots = listOf("../build/native", "../build/check-all/native", "../build/patch/native",
-                       "../build/live/native", "../build-native")
+    // порядок: официальная сборка CMake → прочие варианты → старый локальный каталог java/
+    val roots = listOf("../build/native", "../build/*/native", "../build-native", "build-native")
     for (root in roots) {
+        if (root.contains("*")) {
+            // ../build/*/native — сборки по потокам (check-all, live, patch …)
+            file("../build").listFiles()?.sortedBy { it.name }?.forEach { candidate ->
+                val nested = File(candidate, "native")
+                if (nested.isDirectory) {
+                    nested.walkTopDown().firstOrNull { it.name.startsWith("libwmloader.") }?.let { return it }
+                }
+            }
+            continue
+        }
         val dir = file(root)
         if (!dir.isDirectory) continue
         dir.walkTopDown().firstOrNull { it.name.startsWith("libwmloader.") }?.let { return it }

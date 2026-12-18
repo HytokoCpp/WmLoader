@@ -24,6 +24,8 @@ neighbour/org/wmloader/examples/watchman/
   Watchman.wmMod, WatchmanTick.wmEvent, WatchmanPayload.wmData   сосед, который продолжает тикать
 ```
 
+Мост объявлен в пакете мода: `wml_unload_mod` в пакете `org.wmloader.api` пока нет.
+
 `id` мода в `Wm.unload` — **имя его каталога в `mods/`** (в selftest это `self-unload`):
 ядро ищет мод по `id`, а не по имени из `.wmMeta`.
 
@@ -69,7 +71,7 @@ watchman: тик 2, всего 2
 
 | Шаг | Статус |
 |---|---|
-| сборка `wrkmine build` (WrkMine 1.1.2 из тега, WMTA/3) | проверено `selftest.sh` |
+| сборка `wrkmine build` (WrkMine 1.1.4 из тега, WMTA/3) | проверено `selftest.sh` |
 | `wml_unload_mod` из обработчика откладывается до конца `wml_pump` | проверено: строка ядра «выгрузка … отложена» |
 | мод реально выгружен: `wm_unload` + `dlclose` | проверено: строка «мод self-unload выгружен», символ не резолвится |
 | сосед продолжает работать | проверено: `watchman: тик 2, всего 2` |

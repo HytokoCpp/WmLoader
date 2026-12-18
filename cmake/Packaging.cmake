@@ -28,6 +28,11 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/java/profiles/"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/profiles"
         FILES_MATCHING PATTERN "*.json")
 
+# Пакет моста org.wmloader.api (собирается tools/build-api.sh компилятором из тега).
+install(DIRECTORY "${CMAKE_BINARY_DIR}/api/org.wmloader.api/"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/api/org.wmloader.api"
+        OPTIONAL)
+
 # Пример мода — полезен рядом с дистрибутивом: показывает, как выглядит настоящий мод.
 install(DIRECTORY examples/mod DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/examples")
 install(FILES examples/README.md DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/examples")

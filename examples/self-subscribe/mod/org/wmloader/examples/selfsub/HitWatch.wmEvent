@@ -4,13 +4,16 @@ pkg org.wmloader.examples.selfsub
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use std.io -> note
+use org.wmloader.api -> GameEvent
 
-// Обработчик, который мод ставит сам. Экземпляр приходит из `mount` мода
-// (значение-функция `guard.handle`), поэтому счётчик `hits` живёт между вызовами.
-event HitWatch on HitEvent @prio(5) {
+// Обработчик, который мод ставит сам. Тип значения — `GameEvent` из пакета API:
+// мост принимает значение-функцию ровно с этой нагрузкой. Экземпляр приходит из
+// `mount` мода (значение-функция `guard.handle`), поэтому счётчик `hits` живёт
+// между вызовами.
+event HitWatch on GameEvent @prio(5) {
     atomic var hits: u32 = 0
 
-    fun handle(e: HitEvent) -> void !io {
+    fun handle(e: GameEvent) -> void !io {
         hits = hits + 1
         note("self-subscribe: событие {e.kind}, значение {e.value}, всего {hits}")
     }

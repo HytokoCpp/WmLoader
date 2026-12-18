@@ -1,6 +1,7 @@
 #include "fault/guard.h"
 
 #include <csignal>
+#include <cstdint>
 #include <csetjmp>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,9 @@ struct ThreadFrames {
 
 thread_local ThreadFrames gFrames;
 bool gInstalled = false;
+// Адрес, на котором упали: нужен, чтобы отличить переполнение стека от прочих
+// SIGSEGV/SIGBUS (на arm64 macOS переполнение приходит и тем, и другим).
+thread_local std::uintptr_t gFaultAddress = 0;
 
 // Индексы для сохранённых обработчиков.
 constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGABRT};
@@ -77,6 +81,7 @@ void forwardToPrevious(int signal, siginfo_t* info, void* ucontext) {
 void faultHandler(int signal, siginfo_t* info, void* ucontext) {
     if (gFrames.depth > 0) {
         gFrames.activeSignal = signal;
+        gFaultAddress = info != nullptr ? reinterpret_cast<std::uintptr_t>(info->si_addr) : 0;
         siglongjmp(gFrames.buffers[gFrames.depth - 1], signal);
     }
     forwardToPrevious(signal, info, ucontext);
@@ -133,6 +138,20 @@ void guardDone(GuardFrame& frame) {
 }
 
 bool faultsActive() { return gFrames.depth > 0; }
+
+std::uintptr_t lastFaultAddress() { return gFaultAddress; }
+
+const char* failureName(int32_t signal, const void* faultAddress, const void* frameAddress) {
+    const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(faultAddress);
+    const std::uintptr_t frame = reinterpret_cast<std::uintptr_t>(frameAddress);
+    // Переполнение стека: адрес падения рядом с кадром сторожа (в пределах
+    // нескольких МиБ ниже него) либо нулевой рядом со стеком.
+    constexpr std::uintptr_t kWindow = 8u * 1024u * 1024u;
+    if (frame != 0 && address + kWindow >= frame && address <= frame + (64u * 1024u)) {
+        return "переполнение стека";
+    }
+    return signalName(signal);
+}
 
 const char* signalName(int32_t signal) {
     switch (signal) {

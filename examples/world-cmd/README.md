@@ -82,7 +82,7 @@ world-cmd: тик 2, запрос 4 → wml.echo(40, 2)
 
 ## Что изменится, когда `takeResult` появится в пакете API
 
-`org.wmloader.api` сегодня даёт моду только `Wm.submit` — забрать ответ из мода нечем, поэтому
-пример объявляет свой `.wmLink` (`Cmd`). Когда в `Wm.wmLink` появится `takeResult` (обёртка
+`org.wmloader.api` сегодня даёт моду `Wm.submit`, но не даёт забрать ответ, поэтому пример
+объявляет свой `.wmLink` (`Cmd`). Когда в `Wm.wmLink` появится `takeResult` (обёртка
 `wml_take_result3`), блок заменяется на `Wm.submit` / `Wm.takeResult`, а `Cmd.wmLink`,
 `StatusBox` и `ValueBox` из примера уходят.

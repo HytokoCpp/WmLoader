@@ -286,6 +286,7 @@ say "игра    $CLIENT_JAR"
 say "источник $GAME_SOURCE"
 say "ассеты  $ASSETS (индекс $ASSET_INDEX)"
 say "моды    $SCRIPT_DIR/mods"
+say "компилятор $("$WRKMINE_BIN" --version 2>/dev/null | head -1) — $WRKMINE_BIN"
 log "mode=$MODE java=$JAVA_VERSION client=$CLIENT_JAR assets=$ASSETS index=$ASSET_INDEX"
 
 # ── Сборка агента ──────────────────────────────────────────────────────────────

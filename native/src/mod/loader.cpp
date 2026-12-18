@@ -553,9 +553,10 @@ void faultHook(const void* owner, std::int32_t signal, std::int32_t eventId) {
     if (owner == nullptr) return;
     // owner — это ModEntry*, который проставляется при регистрации подписки.
     ModEntry* mod = const_cast<ModEntry*>(static_cast<const ModEntry*>(owner));
+    const char* what = failureName(signal, reinterpret_cast<const void*>(lastFaultAddress()),
+                                   nullptr);
     disableMod(*mod, kFaultHandler,
-               std::string("обработчик события ") + std::to_string(eventId) + " упал: " +
-                   signalName(signal));
+               std::string("обработчик события ") + std::to_string(eventId) + " упал: " + what);
 }
 }  // namespace
 
@@ -754,8 +755,9 @@ int32_t callExport(const char* symbol, const char* signature, const int64_t* arg
                              : WML_ERR_INTERNAL;
     guardDone(frame);
     if (signal != 0) {
-        disableMod(*mod, kFaultCall,
-                   std::string("вызов ") + symbol + " упал: " + signalName(signal));
+        const char* what = failureName(signal, reinterpret_cast<const void*>(lastFaultAddress()),
+                                       &frame);
+        disableMod(*mod, kFaultCall, std::string("вызов ") + symbol + " упал: " + what);
         return fail(WML_ERR_INTERNAL, std::string("вызов ") + symbol + " упал: " +
                                           signalName(signal));
     }
@@ -839,7 +841,17 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
         scanMods(modsDir, items);
     }
     if (items.empty()) {
-        return fail(WML_ERR_IO, "в " + modsDir + " нет ни одного каталога мода");
+        // Пустой mods/ — штатная ситуация: сервер/клиент без модов обязан
+        // запускаться. Ошибкой считаем только явно заданный несуществующий путь,
+        // и то предупреждением.
+        if (!isDirectory(modsDir)) {
+            log(LogLevel::Warn, "каталог модов `" + modsDir + "` не существует — продолжаю без модов");
+        } else {
+            log(LogLevel::Info, "модов не найдено, продолжаю без них: " + modsDir);
+        }
+        clearSubscribers();
+        reg.deps.clear();
+        return WML_OK;
     }
     log(LogLevel::Info, "найдено каталогов модов: " + std::to_string(items.size()));
 
@@ -916,8 +928,16 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                     reg.mods.push_back(std::move(mod));
                     continue;
                 }
-                // Диагностики-предупреждения тоже показываем.
-                if (result.output.find(": warning: ") != std::string::npos) {
+                // Предупреждения компилятора (в т.ч. WM4002 «requires не резолвится»)
+                // — не наш отказ: сборка прошла, мод можно грузить. Пишем в журнал
+                // как предупреждение и объясняем последствие.
+                if (result.output.find("WM4002") != std::string::npos) {
+                    log(LogLevel::Warn, "мод " + item.id +
+                                            ": компилятор предупредил WM4002 (пакет из `requires` "
+                                            "не разрешён) — мод загрузим, но обращение к членам "
+                                            "этого пакета даст SIGABRT в wm_init; поставьте пакет "
+                                            "в store или пересоберите API");
+                } else if (result.output.find(": warning: ") != std::string::npos) {
                     log(LogLevel::Warn, "wrkmine build: " + result.output);
                 }
                 findArtifacts(outDir, metaPath, libPath);
@@ -1048,6 +1068,22 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
     // библиотек ДО потребителей (а не «dyld сам подтянет по LC_LOAD_DYLIB»).
     std::vector<std::string> packagesInSet;
     for (ModEntry* mod : order) packagesInSet.push_back(mod->meta.packageName);
+    // Нерешённые `requires` (WM4002 — предупреждение компилятора): мод загрузится,
+    // но вызов члена такого пакета упадёт в заглушке. Скажем об этом прямо.
+    for (ModEntry* mod : order) {
+        for (const auto& requirement : mod->meta.requiresList) {
+            bool resolved = false;
+            for (const DepEntry& dep : reg.deps) {
+                if (dep.package == requirement.first && dep.ok) resolved = true;
+            }
+            if (resolved) continue;
+            log(LogLevel::Warn, "мод " + mod->id + ": пакет `" + requirement.first +
+                                    "` " + requirement.second +
+                                    " не найден в store — сборка прошла с WM4002, вызов его членов "
+                                    "приведёт к SIGABRT; если пакет есть, но собран старым "
+                                    "компилятором, пересоберите его (нужны native-маркеры в .wmMeta)");
+        }
+    }
     int32_t depRc = resolveDependencies(packagesInSet);
     if (depRc != WML_OK) {
         for (ModEntry* mod : order) {
@@ -1100,7 +1136,10 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
             log(LogLevel::Debug, "guard: wm_init " + mod->id + " вернул signal=" +
                                     std::to_string(signal));
             if (signal != 0) {
-                mod->reason = std::string("wm_init упал: ") + signalName(signal);
+                const char* what = failureName(signal,
+                                               reinterpret_cast<const void*>(lastFaultAddress()),
+                                               &frame);
+                mod->reason = std::string("wm_init упал: ") + what;
                 disableMod(*mod, kFaultInit, mod->reason);
                 mod->handle = nullptr;  // dlclose уже не нужен: образ остаётся
                 continue;

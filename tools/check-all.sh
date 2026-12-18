@@ -65,8 +65,33 @@ run_step() {
 
 expected="${WRKMINE_EXPECTED:-1.1}"
 
+# Компилятор и stdlib нужны для smoke и примеров; ищем до этих шагов.
+wrkmine="${WRKMINE_BIN:-$(command -v wrkmine 2>/dev/null || true)}"
+# Приоритет: WRKMINE_BIN → собранный тег (стабильный формат) → рабочее дерево WrkMine.
+if [ -z "$wrkmine" ]; then
+    tag_bin=$(ls -1d "$HOME/Documents/wrk-tags"/*/bin/wrkmine 2>/dev/null | sort -V | tail -1)
+    if [ -n "$tag_bin" ]; then
+        wrkmine="$tag_bin"
+        if [ -z "${WRKMINE_STDLIB:-}" ]; then
+            tag_root=$(dirname "$(dirname "$tag_bin")")
+            export WRKMINE_STDLIB="$tag_root/stdlib"
+        fi
+    fi
+fi
+if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/WrkMine/build/wrkmine" ]; then
+    wrkmine="$HOME/Documents/WrkMine/build/wrkmine"
+fi
+if [ -z "${WRKMINE_STDLIB:-}" ] && [ -d "$HOME/Documents/WrkMine/stdlib" ]; then
+    export WRKMINE_STDLIB="$HOME/Documents/WrkMine/stdlib"
+fi
+
 echo "check-all: дерево $root"
 echo "check-all: логи в ${logs#$root/}"
+compiler_line="компилятор не найден"
+if [ -n "$wrkmine" ] && [ -x "$wrkmine" ]; then
+    compiler_line=$("$wrkmine" --version 2>&1 | head -1)
+fi
+echo "check-all: компилятор модов — $compiler_line"
 
 # ── 1. конфигурация и сборка ───────────────────────────────────────────────
 if [ "$quick" -eq 0 ]; then
@@ -103,26 +128,6 @@ if [ -f "$build/CTestTestfile.cmake" ]; then
     [ -n "$passed" ] && details[${#details[@]} - 1]="$passed"
 else
     record "ctest" "SKIP" "нет сконфигурированного дерева"
-fi
-
-# Компилятор и stdlib нужны для smoke и примеров; ищем до этих шагов.
-wrkmine="${WRKMINE_BIN:-$(command -v wrkmine 2>/dev/null || true)}"
-# Приоритет: WRKMINE_BIN → собранный тег (стабильный формат) → рабочее дерево WrkMine.
-if [ -z "$wrkmine" ]; then
-    tag_bin=$(ls -1d "$HOME/Documents/wrk-tags"/*/bin/wrkmine 2>/dev/null | sort -V | tail -1)
-    if [ -n "$tag_bin" ]; then
-        wrkmine="$tag_bin"
-        if [ -z "${WRKMINE_STDLIB:-}" ]; then
-            tag_root=$(dirname "$(dirname "$tag_bin")")
-            export WRKMINE_STDLIB="$tag_root/stdlib"
-        fi
-    fi
-fi
-if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/WrkMine/build/wrkmine" ]; then
-    wrkmine="$HOME/Documents/WrkMine/build/wrkmine"
-fi
-if [ -z "${WRKMINE_STDLIB:-}" ] && [ -d "$HOME/Documents/WrkMine/stdlib" ]; then
-    export WRKMINE_STDLIB="$HOME/Documents/WrkMine/stdlib"
 fi
 
 # ── 2a. компилятор модов: та ли версия, что в контракте ──────────────────
@@ -211,6 +216,19 @@ if [ -n "$smoke" ] && [ -x "$smoke" ] && [ -n "$wrkmine" ]; then
     fi
 else
     record "wml_smoke demo" "SKIP" "бинарь не собран или нет компилятора"
+fi
+
+# ── 4a. пакет моста org.wmloader.api ───────────────────────────────────────
+core_lib=$(find "$build" -type f -name libwmloader.dylib 2>/dev/null | head -1)
+if [ -n "$wrkmine" ] && [ -x "$wrkmine" ] && [ -n "$core_lib" ]; then
+    if "$root/tools/build-api.sh" --out "$build/api" --loader "$core_lib" \
+            >"$logs/api.log" 2>&1; then
+        record "api package" "ok" "$(grep -m1 'native-маркер' "$logs/api.log" | cut -c1-70)"
+    else
+        record "api package" "FAIL" "см. ${logs#$root/}/api.log"
+    fi
+else
+    record "api package" "SKIP" "нужны компилятор и собранное ядро"
 fi
 
 # ── 5. примеры: сборка модом и загрузка ядром ──────────────────────────────

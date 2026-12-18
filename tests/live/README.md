@@ -57,6 +57,7 @@ bash tests/live/run.sh --with-window   # то же на клиенте, с ок�
 | `broken-hash` | `01-broken` (испорченный `.dylib`) + `02-livetick` | битый `binary_hash` отбит до `dlopen` с внятной причиной, рабочий мод рядом работает | ~15 с |
 | `crash-init` | `01-crash` (SIGSEGV в `wm_init`) + `02-livetick` | падение мода в `wm_init` перехвачено, назван именно `SIGSEGV`, сосед тикает после отказа | ~15 с |
 | `crash-abort` | `01-abort` (SIGABRT из `abort()`) + `02-livetick` | то же для второго сигнала: ядро обязано назвать `SIGABRT`, а не «упал вообще» | ~15 с |
+| `stack-overflow` | `01-stack` (бесконечная не-хвостовая рекурсия в `wm_init`) + `02-livetick` | переполнение стека перехвачено (`wm_init упал: SIGSEGV/SIGBUS`), `FAULT` в шине, сосед тикает, нет сообщений об арене — падение именно стека, а не памяти | ~15 с |
 | `no-fault` | `01-crash` + `02-livetick` | акцент на изоляции: живой мод продолжает тикать **после** строки отказа (сверка номеров строк в логе) | ~15 с |
 | `both` | оба плохих + рабочий | всё отрицательное вместе | ~18 с |
 | `positive` (только с `--with-window`) | `livetick` | то же на настоящем клиенте + титульный экран и снимок окна | ~40 с |
@@ -65,6 +66,7 @@ bash tests/live/run.sh --with-window   # то же на клиенте, с ок�
 WM_LIVE_MODE=broken-hash bash tests/live/run.sh          # сервер, без окна
 WM_LIVE_MODE=crash-init  bash tests/live/run.sh
 WM_LIVE_MODE=crash-abort bash tests/live/run.sh
+WM_LIVE_MODE=stack-overflow bash tests/live/run.sh
 bash tests/live/run.sh --with-window                     # клиент с окном (positive)
 WM_LIVE_MODE=broken-hash bash tests/live/run.sh --with-window   # окно + отказ мода
 ```
@@ -103,7 +105,7 @@ WM_LIVE_MODE=broken-hash bash tests/live/run.sh --with-window   # окно + о�
 
 | переменная | смысл | по умолчанию |
 |---|---|---|
-| `WM_LIVE_MODE` | `server`, `positive`, `broken-hash`, `crash-init`, `crash-abort`, `both` | `server` |
+| `WM_LIVE_MODE` | `server`, `positive`, `content`, `broken-hash`, `crash-init`, `crash-abort`, `stack-overflow`, `no-fault`, `both` | `server` |
 | `JAVA_HOME` | JDK 25 | `/usr/libexec/java_home -v 25` |
 | `WRKMINE` | путь к `wrkmine` | `../WrkMine/build/wrkmine`, `~/Documents/WrkMine/build/wrkmine`, `PATH` |
 | `WRKMINE_STDLIB` | `stdlib` WrkMine | `../stdlib` рядом с компилятором |
@@ -153,11 +155,14 @@ WM_LIVE_MODE=broken-hash bash tests/live/run.sh --with-window   # окно + о�
 - Игра берётся из официальной установки `runtime/26.3` (официальные `client.jar` и `indexes/34.json`
   из piston-meta). Сеть не нужна, аккаунт фиктивный. Модифицированная сборка `26.3-mcp` остаётся
   только за `WM_LIVE_MODIFIED=1` — для отладки, не для приёмки.
-- Переполнение стека модом сейчас не воспроизвести: компилятор WrkMine 1.1.0 сворачивает
-  рекурсию (и прямую, и взаимную, и через указатель на другой экземпляр) в цикл — в дизассемблере
-  видно `b <сам же>` и обход цепочки, стек не растёт, процесс висит вместо падения. Поэтому
-  «падение в `wm_init`» проверяется двумя сигналами, которые мод действительно получает:
-  `SIGSEGV` (запись в нулевой указатель через libc) и `SIGABRT` (`abort()`).
+- Переполнение стека воспроизводится с WrkMine 1.1.3 (тег 0b7aa5c): там рекурсия снова растёт
+  по стеку. На arm64 macOS оно приходит то `SIGSEGV`, то `SIGBUS` (упирается в сторожевую
+  страницу), поэтому режим `stack-overflow` принимает оба. Строка «ядро назвало переполнение
+  стека» пока выводится как `ЗАМЕЧАНИЕ`: ядро описывает сигнал как «некорректный адрес/память»
+  и переполнение не выделяет. Как только выделит, проверка станет обычным `PASS` сама.
+- На старых компиляторах (1.1.0–1.1.2) рекурсия сворачивалась в цикл: в дизассемблере `b <сам же>`,
+  стек не рос, процесс висел вместо падения. Если `stack-overflow` зависает — первым делом
+  проверяйте версию `wrkmine` (она печатается в шапке прогона).
 - Проверки ищут строки в логе; если поток Java/native переименует свои сообщения, проверки
   надо поправить в `check_log.sh` — там же видно, какое именно сообщение ожидалось.
 - Агент собирается из **копии** `java/` в рабочем каталоге (`<работа>/agent-tree/`), а не в
@@ -192,4 +197,5 @@ tests/live/mods/tick/      рабочий мод: wm_init + обработчик
 tests/live/mods/broken/    мод, у которого после сборки портится .dylib (binary_hash)
 tests/live/mods/crash/     мод, падающий в wm_init обычным SIGSEGV (запись в нулевой указатель)
 tests/live/mods/abort/     мод, зовущий abort() в wm_init (SIGABRT)
+tests/live/mods/stack/     мод с бесконечной не-хвостовой рекурсией в wm_init (переполнение стека)
 ```

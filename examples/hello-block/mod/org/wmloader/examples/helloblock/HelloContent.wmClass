@@ -5,8 +5,8 @@ pkg org.wmloader.examples.helloblock
 
 // Что именно объявляет мод. Идентификаторы продублированы в Java-провайдере
 // (`examples/hello-block/java/.../HelloBlockContent.java`): строки мода живут в
-// его арене, и передать их в JVM напрямую сейчас нечем — моста «мод → Java»
-// в загрузчике пока нет.
+// его арене, а команды «зарегистрируй контент» в таблице команд нет — в реестры
+// контент кладёт Java-провайдер из contentProviders.
 class HelloContent {
     val blockId: str = "wmhello:glow_cube"
     val itemId: str = "wmhello:glow_dust"

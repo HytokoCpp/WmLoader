@@ -19,6 +19,8 @@
 #include <setjmp.h>
 
 #include <cstdint>
+
+#include <cstdint>
 #include <string>
 
 namespace wml {
@@ -62,5 +64,11 @@ bool faultsActive();
 
 // Имя сигнала для журнала.
 const char* signalName(int32_t signal);
+// Имя с уточнением: если падение похоже на переполнение стека (адрес вблизи
+// кадра сторожа), возвращает «переполнение стека». На arm64 macOS переполнение
+// приходит и как SIGSEGV, и как SIGBUS — поэтому различаем по адресу.
+const char* failureName(int32_t signal, const void* faultAddress, const void* frameAddress);
+// Адрес последнего пойманного падения (0 — неизвестен).
+std::uintptr_t lastFaultAddress();
 
 }  // namespace wml

@@ -15,7 +15,7 @@
 |---|---|---|
 | macOS arm64 (Linux тоже работает) | `uname -m` | `arm64` |
 | JDK 25 | `java -version` | `openjdk version "25…"` |
-| Компилятор WrkMine и его stdlib | `$WRKMINE --version` | `WrkMine 1.1.1 (LLVM backend)` |
+| Компилятор WrkMine и его stdlib | `$WRKMINE --version` | `WrkMine 1.1.4 (LLVM backend)` |
 | Установленная игра 26.3 | `ls ~/Library/Application\ Support/minecraft/versions` | каталог версии с `.jar` и `.json` |
 | Ассеты | каталог `assets/indexes/34.json` | есть (иначе лаунчер докачает) |
 
@@ -47,7 +47,7 @@ cmake --build build
 ```
 
 ```
--- wmloader: wrkmine 1.1.1 — …/build/wrkmine
+-- wmloader: wrkmine 1.1.4 — …/build/wrkmine
 -- wmloader: stdlib WrkMine — …/WrkMine/stdlib
 -- wmloader: ASM — 5 jar(ов) в …/third_party/asm
 [43/43] Linking CXX executable tests/wmlo_bench

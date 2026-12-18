@@ -9,19 +9,24 @@ WmLoader — автономный загрузчик модов Minecraft, ко�
 
 | Документ | Кому |
 |---|---|
+| [quickstart.md](quickstart.md) | «есть репозиторий, хочу мод в игре»: клон → сборка → мод в журнале |
 | [modding-guide.md](modding-guide.md) | автору мода: от установки до работающего мода в игре |
-| [api-reference.md](api-reference.md) | что мод видит на границе: события, поля, приоритеты, ограничения |
-| [cookbook.md](cookbook.md) | готовые рецепты: блок с предметом, отмена атаки, тик-планировщик, мост, журнал |
+| [cookbook.md](cookbook.md) | десять готовых рецептов: блок, отмена атаки, тик-планировщик, снимок мира, мост, выгрузка |
+| [api-reference.md](api-reference.md) | что мод видит на границе: события, тик, мост, C-API, формат меты |
 | [troubleshooting.md](troubleshooting.md) | мод не загрузился / игра не стартует / блок пропал |
+| [layout.md](layout.md) | карта репозитория: что где лежит и что можно менять |
 
 Проверить готовый мод целиком — `bash tests/live/run.sh` (сервер без окна, `PASS`/`FAIL` по
 каждому шагу): [modding-guide.md](modding-guide.md), раздел 12.
 
 ## Минимальный путь
 
+С нуля, с настоящими командами и ожидаемым выводом — [quickstart.md](quickstart.md). Коротко:
+
+
 ```bash
 # 1. проверить инструменты
-wrkmine --version                      # WrkMine 1.1.1 (LLVM backend)
+wrkmine --version                      # WrkMine 1.1.4 (LLVM backend)
 echo "$WRKMINE_STDLIB"                 # каталог stdlib этой установки
 
 # 2. собрать мод из каталога с .wmMod

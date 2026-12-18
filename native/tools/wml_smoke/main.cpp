@@ -449,6 +449,18 @@ std::string patchedCopy(const char* path, const char* suffix,
     return out;
 }
 
+int cmdLoadRc(const char* modsDir) {
+    // Пустой и несуществующий каталог модов — не ошибка: игра работает без модов.
+    int32_t rc = wml_ring_create(0, nullptr, nullptr);
+    if (rc != WML_OK) return reportError("wml_ring_create", rc);
+    rc = wml_load_all(modsDir, nullptr, WML_LOAD_BUILD | WML_LOAD_VERIFY);
+    std::printf("wml_load_all(`%s`) rc=%d, модов=%d\n", modsDir, rc, wml_mod_count());
+    check(rc == WML_OK, "загрузка пустого/отсутствующего каталога не ошибка");
+    check(wml_mod_count() == 0, "реестр модов пуст");
+    wml_shutdown();
+    return failures == 0 ? 0 : 1;
+}
+
 int cmdSnapshot(const char* modsDir) {
     // Кадр снимка как его публикует Java: begin → 23 поля → commit, затем мод
     // читает значения через wml_query и команду wml.snapshot_get.
@@ -1002,7 +1014,9 @@ int cmdGuard(const char* modsDir) {
         if (wml_mod_get(i, &info) != WML_OK) continue;
         if (std::strcmp(info.package, "com.wml.stack") != 0) continue;
         std::printf("  переполнение стека: status=%d, причина: %s\n", info.status, info.reason);
-        stackCaught = info.status == 2 && std::strstr(info.reason, "SIGSEGV") != nullptr;
+        stackCaught = info.status == 2 &&
+                      (std::strstr(info.reason, "переполнение стека") != nullptr ||
+                       std::strstr(info.reason, "SIGSEGV") != nullptr);
     }
     check(stackCaught, "переполнение стека в wm_init поймано (мод выключен, процесс жив)");
 
@@ -1439,6 +1453,7 @@ int main(int argc, char** argv) {
     if (command == "m2" && argc >= 3) return cmdM2(argv[2]);
     if (command == "events" && argc >= 3) return cmdEvents(argv[2]);
     if (command == "reload" && argc >= 3) return cmdReload(argv[2]);
+    if (command == "loadrc" && argc >= 3) return cmdLoadRc(argv[2]);
     if (command == "snapshot" && argc >= 2) return cmdSnapshot(argc >= 3 ? argv[2] : "");
     if (command == "commands" && argc >= 2) return cmdCommands(argc >= 3 ? argv[2] : "");
     if (command == "bridge" && argc >= 3) return cmdBridge(argv[2]);

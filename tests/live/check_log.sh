@@ -138,7 +138,10 @@ case "$MODE" in
     crash-abort)         EXPECT_SIGNAL="SIGABRT"; EXPECT_MARKER="liveabort: зову abort()" ;;
     # Переполнение стека на arm64 macOS приходит то SIGSEGV, то SIGBUS (ядро упирается
     # в сторожевую страницу по-разному) — принимаем оба.
-    stack-overflow)      EXPECT_SIGNAL="SIGSEGV|SIGBUS"; EXPECT_MARKER="livestack: ухожу в бесконечную рекурсию" ;;
+    # Ядро с failureName() называет такое падение «переполнение стека», старое — просто
+    # SIGSEGV/SIGBUS; принимаем обе формулировки.
+    stack-overflow)      EXPECT_SIGNAL="переполнение стека|SIGSEGV|SIGBUS"
+                         EXPECT_MARKER="livestack: ухожу в бесконечную рекурсию" ;;
     both)                EXPECT_SIGNAL="SIGSEGV"; EXPECT_MARKER="livecrash: пишу в нулевой указатель" ;;
 esac
 if [ -n "$EXPECT_SIGNAL" ]; then
