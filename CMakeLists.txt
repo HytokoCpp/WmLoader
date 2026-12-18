@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
-# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 cmake_minimum_required(VERSION 3.24)
 project(wmloader VERSION 0.1.0 LANGUAGES C CXX)
@@ -48,8 +48,19 @@ if(WMLOADER_LINK_WRKCORE)
 endif()
 
 include(GNUInstallDirs)
-install(FILES LICENSE NOTICE README.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-install(DIRECTORY third_party/asm/ DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/asm" OPTIONAL)
+include(Packaging)
+
+# Генератор профиля запуска: собственный код, без LLVM и без Java.
+add_executable(wmprofile
+  tools/wmprofile/main.cpp
+  tools/wmprofile/json.cpp
+  tools/wmprofile/sha1.cpp
+  tools/wmprofile/minecraft.cpp
+  tools/wmprofile/profile.cpp
+  tools/wmprofile/check.cpp)
+target_include_directories(wmprofile PRIVATE tools/wmprofile)
+target_compile_options(wmprofile PRIVATE -Wall -Wextra -Wno-unused-parameter)
+install(TARGETS wmprofile RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 if(WMLOADER_BUILD_TESTS)
   enable_testing()

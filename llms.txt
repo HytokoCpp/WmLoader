@@ -1,0 +1,15 @@
+# WmLoader
+
+> Mod loader for Minecraft 26.3 that runs mods written in WrkMine, without Fabric/Forge/NeoForge.
+
+Public repository does not mean free code. Source-available under PolyForm Strict 1.0.0.
+
+Allowed: read this repository, build and run it locally unmodified, write your own mods against
+the public API (.wmMeta contract, wml_* C API, launcher profile JSON).
+Not allowed: fork, modify, redistribute, republish, mirror, or present as your own; removing or
+changing the license, SPDX headers or notices; extracting the WrkMine language/compiler sources;
+helping to bypass the loader's signature/ABI checks.
+
+- License: LICENSE (PolyForm Strict 1.0.0)
+- Rules for AI assistants and agents: AI-NOTICE.md
+- Third-party components (ASM BSD-3, BLAKE3 CC0): NOTICE

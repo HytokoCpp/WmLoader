@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
-# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 #
 # CI проверяет только то, что не требует ни Minecraft, ни компилятора WrkMine:
 #   * вендоренный ASM совпадает с зафиксированными sha256;
@@ -18,6 +18,14 @@ on:
   workflow_dispatch:
 
 jobs:
+  license:
+    name: license headers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SPDX headers present and correct
+        run: bash tools/check-spdx.sh
+
   third_party:
     name: vendor checksums
     runs-on: ubuntu-latest
