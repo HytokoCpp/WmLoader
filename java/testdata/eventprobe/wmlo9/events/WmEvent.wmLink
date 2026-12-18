@@ -1,0 +1,10 @@
+pkg wmlo9.events
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Мост «мод → ядро»: обработчику нужно вернуть значения обратно в JVM,
+/// поэтому — `wml_submit3` (команда `wml.echo`, дескриптор 1).
+native WmEvent from "@WMLOADER_LIB@" 1.0 @abi(c) {
+    pub fun submit(desc: i32, a: i64, b: i64) -> i32 @native("wml_submit3") !io
+}

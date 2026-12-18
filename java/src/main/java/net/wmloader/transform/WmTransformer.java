@@ -71,7 +71,7 @@ public final class WmTransformer implements ClassFileTransformer {
             return result;
         } catch (RuntimeException | Error e) {
             failed.add(dotted);
-            LOG.severe("трансформация " + dotted + " не удалась: " + e);
+            LOG.log(java.util.logging.Level.SEVERE, "трансформация " + dotted + " не удалась: " + e, e);
             throw new IllegalClassFormatException("WmLoader: не удалось трансформировать " + dotted + ": " + e);
         }
     }

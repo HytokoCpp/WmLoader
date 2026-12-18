@@ -138,6 +138,16 @@ public final class WmPremain {
                         nativeBridge != null && config.publishSnapshot()
                                 ? net.wmloader.runtime.WorldSnapshot.attach(nativeBridge, side)
                                 : null;
+                final net.wmloader.runtime.EventRoutes eventRoutes = net.wmloader.runtime.EventRoutes.build(
+                        nativeBridge, bus, home.resolve(config.modsDir()),
+                        config.events().stream()
+                                .map(binding -> new net.wmloader.runtime.EventRoutes.Binding(
+                                        binding.id(), binding.fqn(), binding.point()))
+                                .toList(),
+                        report);
+                if (eventRoutes != null) {
+                    eventRoutes.bind();
+                }
                 java.util.function.Consumer<Object> tickAction = self -> {
                     try {
                         if (config.verifyCreative() && creativeOnce.compareAndSet(false, true)) {
@@ -180,6 +190,7 @@ public final class WmPremain {
                 WmLog.info("маршрутов событий: " + bus.boundPoints());
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                     WmLog.info("снимок мира: кадров " + (world == null ? 0 : world.frames())
+                            + (eventRoutes == null ? "" : ", " + eventRoutes.describe())
                             + ", итог: трансформировано классов " + transformer.transformed().size()
                             + " " + transformer.transformed()
                             + ", срабатываний advice " + net.wmloader.runtime.Hooks.total()

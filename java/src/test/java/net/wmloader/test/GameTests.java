@@ -20,6 +20,8 @@ public final class GameTests {
                 "RedirectTest",
                 "RegistryBridgeTest",
                 "NativeBridgeTest",
-                "NativeEventTest"));
+                "NativeEventTest",
+                "InjectArgsTest",
+                "EventChainTest"));
     }
 }

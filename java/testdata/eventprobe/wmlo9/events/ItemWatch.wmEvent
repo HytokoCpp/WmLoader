@@ -1,0 +1,16 @@
+pkg wmlo9.events
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+event ItemWatch on ItemEventPayload @prio(0) {
+    atomic var hits: u32 = 0
+
+    fun handle(e: ItemEventPayload) -> void !io {
+        hits = hits + 1
+        note("eventprobe: событие #{hits} — позиция ({e.x}, {e.y}, {e.z}), точная ({e.px}, {e.py}, {e.pz}), предмет {e.itemId} x{e.count}, рука {e.hand}, тик {e.tick}")
+        WmEvent.submit(1i32, e.itemId as i64, e.hand as i64)
+    }
+}
