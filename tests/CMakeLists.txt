@@ -111,3 +111,11 @@ add_test(NAME integration.install
                  --work "${CMAKE_CURRENT_BINARY_DIR}/install-work")
 set_tests_properties(integration.install PROPERTIES
   LABELS "profile" TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+# Стенд производительности (без окна и без Java-клиента): нужен только с ядром.
+if(TARGET wmloader)
+  add_executable(wmlo_bench bench/main.cpp)
+  target_link_libraries(wmlo_bench PRIVATE wmloader)
+  target_include_directories(wmlo_bench PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../native/include")
+endif()

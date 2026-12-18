@@ -1,0 +1,15 @@
+# machine	Darwin arm64
+# cpu	Apple M1 Max
+# build	0.1.0-m1-2026-12-18
+# abi	2
+# iterations	100000
+metric	unit	average	p50	p99	note
+ring_publish_1b	ns/запись	12.21	11	27	backpressure=2
+ring_publish_64b	ns/запись	12.08	12	13	backpressure=7
+ring_publish_1024b	ns/запись	30.25	29	30	backpressure=100
+ring_pump	ns/запись	13.00	13	13	payload 64 Б
+dispatch_1	ns/событие	683.77	667	750	подписчиков=1
+dispatch_4	ns/событие	673.40	667	750	подписчиков=4
+dispatch_16	ns/событие	703.05	667	1500	подписчиков=16
+call_mod	ns/вызов	1222.41	1208	1292	sumSmall(42)
+load_10_mods	мс	114.40	30	49	проверка меты + dlopen + wm_init, из кэша; реестр знает 11
