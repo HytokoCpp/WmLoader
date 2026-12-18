@@ -9,6 +9,7 @@
 #   WM_LIVE_MODE=crash-init  bash tests/live/run.sh   # мод падает в wm_init (SIGSEGV)
 #   WM_LIVE_MODE=crash-abort  bash tests/live/run.sh  # мод падает в wm_init (SIGABRT)
 #   WM_LIVE_MODE=stack-overflow bash tests/live/run.sh # мод переполняет стек в wm_init
+#   WM_LIVE_MODE=flagship     bash tests/live/run.sh # мод-витрина «Фонарь» из examples/flagship
 #   WM_LIVE_MODE=both        bash tests/live/run.sh   # битый хеш + падение + рабочий мод
 #   bash tests/live/run.sh --with-window          # клиент с окном (нужно разрешение владельца машины)
 #
@@ -49,8 +50,8 @@ done
 
 MODE="${WM_LIVE_MODE:-server}"
 case "$MODE" in
-    server|positive|content|broken-hash|crash-init|crash-abort|no-fault|stack-overflow|both) ;;
-    *) echo "run.sh: неизвестный WM_LIVE_MODE=$MODE (server|positive|content|broken-hash|crash-init|crash-abort|no-fault|stack-overflow|both)" >&2; exit 2 ;;
+    server|positive|content|broken-hash|crash-init|crash-abort|no-fault|stack-overflow|flagship|both) ;;
+    *) echo "run.sh: неизвестный WM_LIVE_MODE=$MODE (server|positive|content|broken-hash|crash-init|crash-abort|no-fault|stack-overflow|flagship|both)" >&2; exit 2 ;;
 esac
 if [ "$MODE" = "positive" ] && [ "$WITH_WINDOW" = 0 ]; then
     echo "run.sh: режим positive открывает окно — запускайте его как 'bash tests/live/run.sh --with-window'" >&2
@@ -108,7 +109,7 @@ fi
 # ── --all: прогон всех режимов подряд и таблица итогов ────────────────────────
 # Эту форму дёргают check-all и CI: один код возврата на всё, построчный лог на режим.
 if [ "$RUN_ALL" = 1 ]; then
-    ALL_MODES="server content broken-hash crash-init crash-abort stack-overflow no-fault both"
+    ALL_MODES="server content flagship broken-hash crash-init crash-abort stack-overflow no-fault both"
     printf '%-14s %5s %5s %5s  %s\n' "режим" "PASS" "FAIL" "код" "лог"
     ALL_FAILED=0
     ALL_CHILD=""
@@ -338,12 +339,79 @@ build_mod() {
         precondition_fail "wrkmine build $src упал (лог: $BUILD_LOG)"
     fi
 }
+build_flagship() {
+    # Мод-витрина «Фонарь» из examples/flagship: в его мосту стоит заглушка @WMLOADER_LIB@,
+    # её подставляет установщик — здесь подставляем путь нашего ядра.
+    local dst="$WORK/mods/flagship-src" out="$WORK/mods/flagship"
+    say "мод     flagship ← examples/flagship (сборка компилятором из шапки)"
+    rm -rf "$dst" "$out"
+    mkdir -p "$dst"
+    cp -R "$ROOT/examples/flagship/mod/." "$dst/"
+    while IFS= read -r wmlink; do
+        sed -i '' "s|@WMLOADER_LIB@|$NATIVE_LIB|g" "$wmlink" 2>/dev/null \
+            || sed -i "s|@WMLOADER_LIB@|$NATIVE_LIB|g" "$wmlink"
+    done < <(find "$dst" -name '*.wmLink')
+
+    # Патч фикстуры, а не примера: на headless-сервере нет игрока, поэтому фонарь некому
+    # зажечь пылью, и проверка «команда мода получила ответ» недостижима. Зажигаем фонарь
+    # принудительно в on load и пишем об этом отдельной строкой — чтобы принудительное
+    # поведение нельзя было принять за поведение продукта.
+    if ! python3 - "$dst/org/wmloader/examples/lantern/Lantern.wmMod" <<'PATCH'
+import sys
+path = sys.argv[1]
+source = open(path, encoding="utf-8").read()
+anchor = '        WmLocal.registerEvent(1004, "org.wmloader.examples.lantern/TickPayload")\n'
+if anchor not in source:
+    print("не найден якорь registerEvent в Lantern.wmMod", file=sys.stderr)
+    sys.exit(1)
+injected = anchor + (
+    '        LanternState.light()\n'
+    '        note("flagship-fixture: фонарь зажжён принудительно (headless)")\n'
+)
+if 'flagship-fixture' in source:
+    sys.exit(0)
+open(path, "w", encoding="utf-8").write(source.replace(anchor, injected, 1))
+PATCH
+    then
+        precondition_fail "не удалось пропатчить фикстуру flagship (Lantern.wmMod)"
+    fi
+    if ! "$WRKMINE_BIN" build "$dst" --out "$out" >> "$BUILD_LOG" 2>&1; then
+        tail -20 "$BUILD_LOG" >&2
+        precondition_fail "wrkmine build examples/flagship упал (лог: $BUILD_LOG)"
+    fi
+
+    # Пакет API в store (org.wmloader.api): сборка тем же компилятором, ядро — наше.
+    say "api     пакет org.wmloader.api ← tools/build-api.sh"
+    if ! WRKMINE_BIN="$WRKMINE_BIN" WRKMINE_STDLIB="$WRKMINE_STDLIB" \
+            bash "$ROOT/tools/build-api.sh" --out "$WORK/api" --loader "$NATIVE_LIB" >> "$BUILD_LOG" 2>&1; then
+        tail -20 "$BUILD_LOG" >&2
+        precondition_fail "tools/build-api.sh упал (лог: $BUILD_LOG)"
+    fi
+
+    # Java-провайдер контента: блок и предмет фонаря регистрирует Java-сторона.
+    say "контент компилирую LanternContent.java"
+    local classes="$WORK/mods/flagship-classes"
+    rm -rf "$classes"
+    mkdir -p "$classes"
+    if ! "$JAVA_HOME_RESOLVED/bin/javac" --release 25 -encoding UTF-8 \
+            -cp "$WORK/agent-tree/java/out/main" -d "$classes" \
+            "$ROOT/examples/flagship/java/net/wmloader/examples/lantern/LanternContent.java" \
+            >> "$BUILD_LOG" 2>&1; then
+        tail -20 "$BUILD_LOG" >&2
+        precondition_fail "не собран LanternContent.java (лог: $BUILD_LOG)"
+    fi
+    "$JAVA_HOME_RESOLVED/bin/jar" --create --file "$WORK/mods/flagship-content.jar" -C "$classes" .
+    FLAGSHIP_CONTENT_JAR="$WORK/mods/flagship-content.jar"
+}
+FLAGSHIP_CONTENT_JAR=""
+
 build_mod tick
 case "$MODE" in
     broken-hash) build_mod broken ;;
     crash-init|no-fault) build_mod crash ;;
     crash-abort)   build_mod abort ;;
     stack-overflow) build_mod stack ;;
+    flagship)      build_flagship ;;
     both)        build_mod broken; build_mod crash ;;
 esac
 
@@ -409,6 +477,7 @@ case "$MODE" in
                             place_mod 02-livetick "$WORK/mods/tick" ;;
     stack-overflow)         place_mod 01-stack "$WORK/mods/stack"
                             place_mod 02-livetick "$WORK/mods/tick" ;;
+    flagship)               place_mod flagship "$WORK/mods/flagship" ;;
     both)                   place_mod 01-broken "$WORK/mods/broken" --corrupt
                             place_mod 02-crash "$WORK/mods/crash"
                             place_mod 03-livetick "$WORK/mods/tick" ;;
@@ -424,13 +493,15 @@ cat > "$HOME_DIR/wmloader.json" <<JSON
   "side": "$([ "$SERVER_MODE" = 1 ] && echo server || echo client)",
   "strict": false,
   "verify": true,
-  "contentProviders": [],
-  "events": [{"id": 1, "fqn": "org.wmloader.livetest/TickData"}],
-  "tickEventId": 1,
+  "contentProviders": [$([ "$MODE" = "flagship" ] && echo '"net.wmloader.examples.lantern.LanternContent"')],
+  "events": [$([ "$MODE" = "flagship" ] \
+      && echo '{"id": 1004, "fqn": "org.wmloader.examples.lantern/TickPayload"}, {"id": 1100, "fqn": "org.wmloader.examples.lantern/UseEvent"}' \
+      || echo '{"id": 1, "fqn": "org.wmloader.livetest/TickData"}')],
+  "tickEventId": $([ "$MODE" = "flagship" ] && echo 1004 || echo 1),
   "loadBuild": false,
   "pumpBudgetMicros": 2000,
   "contentFile": "content.json",
-  "verifyCreative": $([ "$MODE" = "content" ] && echo true || echo false)
+  "verifyCreative": $([ "$MODE" = "content" ] || [ "$MODE" = "flagship" ] && echo true || echo false)
 }
 JSON
 
@@ -473,7 +544,7 @@ PROPS
         "-Dwmloader.home=$HOME_DIR"
         "-Dwmloader.java=$JAVA_MAJOR"
         -Xms512m -Xmx2G
-        -cp "$CLIENT_JAR:$CLASSPATH"
+        -cp "$CLIENT_JAR:$CLASSPATH${FLAGSHIP_CONTENT_JAR:+:$FLAGSHIP_CONTENT_JAR}"
         net.minecraft.server.Main
         --nogui
     )
@@ -486,7 +557,7 @@ else
         "-Dwmloader.home=$HOME_DIR"
         "-Dwmloader.java=$JAVA_MAJOR"
         -Xms512m -Xmx"${WM_XMX:-1G}"
-        -cp "$CLIENT_JAR:$CLASSPATH"
+        -cp "$CLIENT_JAR:$CLASSPATH${FLAGSHIP_CONTENT_JAR:+:$FLAGSHIP_CONTENT_JAR}"
         "$MAIN_CLASS"
         --username LiveTest
         --version "$VERSION_ID"
