@@ -63,6 +63,8 @@ run_step() {
     return 1
 }
 
+expected="${WRKMINE_EXPECTED:-1.1}"
+
 echo "check-all: дерево $root"
 echo "check-all: логи в ${logs#$root/}"
 
@@ -93,11 +95,28 @@ fi
 
 # Компилятор и stdlib нужны для smoke и примеров; ищем до этих шагов.
 wrkmine="${WRKMINE_BIN:-$(command -v wrkmine 2>/dev/null || true)}"
+# Приоритет: WRKMINE_BIN → собранный тег (стабильный формат) → рабочее дерево WrkMine.
+if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine" ]; then
+    wrkmine="$HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine"
+    [ -z "${WRKMINE_STDLIB:-}" ] && export WRKMINE_STDLIB="$HOME/Documents/wrk-tags/v1.1.1/stdlib"
+fi
 if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/WrkMine/build/wrkmine" ]; then
     wrkmine="$HOME/Documents/WrkMine/build/wrkmine"
 fi
 if [ -z "${WRKMINE_STDLIB:-}" ] && [ -d "$HOME/Documents/WrkMine/stdlib" ]; then
     export WRKMINE_STDLIB="$HOME/Documents/WrkMine/stdlib"
+fi
+
+# ── 2a. компилятор модов: та ли версия, что в контракте ──────────────────
+if [ -n "$wrkmine" ] && [ -x "$wrkmine" ]; then
+    version_line=$("$wrkmine" --version 2>&1 | head -1)
+    if printf '%s' "$version_line" | grep -Eq "[Ww]rk[Mm]ine v?${expected}\."; then
+        record "wrkmine" "ok" "$version_line ($wrkmine)"
+    else
+        record "wrkmine" "FAIL" "ожидался ${expected}.x (тег), получено: $version_line"
+    fi
+else
+    record "wrkmine" "SKIP" "компилятор не найден (WRKMINE_BIN или PATH)"
 fi
 
 # ── 3. Java-часть ──────────────────────────────────────────────────────────

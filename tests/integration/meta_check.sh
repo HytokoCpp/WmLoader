@@ -74,7 +74,7 @@ fi
 
 echo
 echo "== испорченные меты отвергаются с кодом WM4001"
-for mode in magic format trailer extrab flags0; do
+for mode in magic format format4 trailer extrab flags0 flags2; do
     file="$dir/$mode.wmMeta"
     "$fixture" "$mode" "$file" >/dev/null || bad "генератор фикстуры $mode"
     out=$("$checker" "$file" 2>&1)
@@ -85,6 +85,26 @@ for mode in magic format trailer extrab flags0; do
         bad "$mode не отвергнут" "rc=$rc" "$out"
     fi
 done
+
+echo
+echo "== неизвестная версия формата: отказ называет поддерживаемые"
+"$fixture" format4 "$dir/format4.wmMeta" >/dev/null 2>&1 || true
+out=$("$checker" "$dir/format4.wmMeta" 2>&1)
+if printf '%s\n' "$out" | grep -qE 'неподдерживаемая версия формата: 4.*поддерживаются 3.*2'; then
+    ok "fmt=4 → отказ с перечнем поддерживаемых версий"
+else
+    bad "fmt=4: отказ без перечня версий" "$out"
+fi
+
+echo
+echo "== зарезервированный бит 1 (extended funcs) отвергается явно"
+out=$("$checker" "$dir/flags2.wmMeta" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'расширенные записи funcs'; then
+    ok "flags: бит 1 → «пока не поддерживается»"
+else
+    bad "flags: бит 1 не отвергнут явно" "rc=$rc" "$out"
+fi
 
 echo
 echo "== устаревший ABI отвергается по флагу aggregates-by-pointer"

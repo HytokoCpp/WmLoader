@@ -52,9 +52,16 @@ fi
 
 version=$("$wrkmine" --version 2>&1 | head -1)
 echo "wrkmine: $version"
-if ! printf '%s' "$version" | grep -Eq '[Ww]rk[Mm]ine v?(0\.4|1)\.'; then
-    echo "WARN: ожидался WrkMine 0.4.x (WMTA/2) или 1.x (WMTA/3), получено: $version"
+# Фикстуры собираем компилятором ожидаемой версии: промежуточные состояния рабочего дерева
+# могут выпускать формат, которого ещё нет в контракте (WMTA/4 успел побывать в дереве).
+expected="${WRKMINE_EXPECTED:-1.1}"
+if ! printf '%s' "$version" | grep -Eq "[Ww]rk[Mm]ine v?${expected}\."; then
+    echo "FAIL: ожидался компилятор WrkMine ${expected}.x (тег), получено: $version"
+    echo "      сборка модов чужим форматом бессмысленна: поставьте WRKMINE_BIN на собранный тег"
+    echo "      или переопределите ожидание через WRKMINE_EXPECTED"
+    exit 1
 fi
+echo "версия совпадает с ожидаемой: ${expected}.x"
 if [ -n "$stdlib" ] && [ -d "$stdlib" ]; then
     export WRKMINE_STDLIB="$stdlib"
 fi

@@ -135,7 +135,8 @@ int main(int argc, char** argv) {
     const std::uint16_t format = reader.u16();
     // 2 — WMTA/2 (до появления имени мода в шапке), 3 — WMTA/3 (имя мода).
     if (reader.error.empty() && format != 2 && format != 3) {
-        return refuse("неподдерживаемая версия формата: " + std::to_string(format));
+        return refuse("неподдерживаемая версия формата: " + std::to_string(format) +
+                      " (поддерживаются 3 — текущий контракт, и 2 — старые сборки)");
     }
     const std::uint16_t compiler = reader.u16();
     const std::uint32_t flags = reader.u32();
@@ -302,6 +303,15 @@ int main(int argc, char** argv) {
     std::printf("size=%zu\n", reader.size);
     std::printf("trailer=ok\n");
 
+    // Бит 1 зарезервирован под расширенные записи funcs (kind/cSymbol/library).
+    // Пока ядро его не поддерживает, такой файл нельзя разбирать «как обычный»:
+    // хвост записей сдвинет все следующие таблицы.
+    if ((flags & 2u) != 0) {
+        std::printf("WM4001: flags=0x%x: расширенные записи funcs (бит 1) пока не поддерживаются"
+                    " — нужен загрузчик новее\n",
+                    flags);
+        return 1;
+    }
     if (format >= 3 && (flags & 1u) == 0) {
         std::printf("WM4001: flags=0x%x без бита aggregates-by-pointer (мод собран до ABI v1.1.0)\n",
                     flags);

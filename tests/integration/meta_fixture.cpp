@@ -7,10 +7,11 @@
 // (magic, u16 format, u16 compiler, u32 flags, str target, str library, abi, binary,
 // 9 таблиц, трейлер abi_hash) и его испорченные варианты.
 //
-// usage: wmlo_meta_fixture <valid|valid2|magic|format|trailer|extrab|flags0|truncate:N> <out.wmMeta>
+// usage: wmlo_meta_fixture <valid|valid2|magic|format|format4|flags0|flags2|trailer|extrab|truncate:N> <out.wmMeta>
 //   valid  — WMTA/3 (имя мода в шапке, compiler 1.0, flags с битом aggregates-by-pointer)
 //   valid2 — WMTA/2 (формат до появления имени мода)
-//   extrab — лишние байты после трейлера; flags0 — убрать бит aggregates-by-pointer
+//   extrab — лишние байты после трейлера; flags0 — убрать бит aggregates-by-pointer;
+//   format4 — версия формата 4; flags2 — включить зарезервированный бит 1 (extended funcs)
 
 #include <cstdint>
 #include <cstdio>
@@ -146,6 +147,11 @@ int main(int argc, char** argv) {
     } else if (mode == "format") {
         data[4] = static_cast<char>(99);
         data[5] = static_cast<char>(0);
+    } else if (mode == "format4") {
+        data[4] = static_cast<char>(4);                  // u16 fmt = 4 (такого не будет, но проверим)
+        data[5] = static_cast<char>(0);
+    } else if (mode == "flags2") {
+        data[8] = static_cast<char>(0x03);               // flags: бит 0 + бит 1 (extended funcs)
     } else if (mode == "extrab") {
         data += std::string(4, '\x7f');                 // лишние байты после трейлера
     } else if (mode == "flags0") {
