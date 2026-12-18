@@ -26,7 +26,8 @@ java/hs_err_pid*.log
 java/logs/
 
 # Ванильные установки Minecraft (tools/fetch-vanilla.sh)
-runtime/
+# только корневая установка Minecraft, не пакеты с именем runtime
+/runtime/
 
 # Локальная конфигурация загрузчика и пути машины
 wmloader.json
