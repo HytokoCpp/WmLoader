@@ -10,6 +10,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.AdviceAdapter;
+import org.objectweb.asm.commons.GeneratorAdapter;
 import org.objectweb.asm.commons.Method;
 
 /**
@@ -24,6 +25,8 @@ public final class Injectors {
     private static final Method EXIT_HOOK = Method.getMethod("void exit (int)");
     private static final Method WRAP_HOOK = Method.getMethod("java.lang.Object wrap (int, java.lang.Object)");
     private static final Method ENTER_THIS_HOOK = Method.getMethod("void enterThis (int, java.lang.Object)");
+    private static final Method ENTER_ARGS_HOOK =
+            Method.getMethod("void enterArgs (int, java.lang.Object, java.lang.Object[])");
     private static final Method EXIT_THIS_HOOK = Method.getMethod("void exitThis (int, java.lang.Object)");
 
     private Injectors() {
@@ -34,10 +37,23 @@ public final class Injectors {
         String desc = point.actualDesc();
         int index = point.index();
         boolean captureThis = "this".equals(point.spec().capture()) && (access & Opcodes.ACC_STATIC) == 0;
+        boolean captureArgs = "args".equals(point.spec().capture());
+        boolean isStatic = (access & Opcodes.ACC_STATIC) != 0;
         return switch (point.actualKind()) {
             case ADVICE_ENTER -> new AdviceAdapter(Opcodes.ASM9, delegate, access, name, desc) {
                 @Override
                 protected void onMethodEnter() {
+                    if (captureArgs) {
+                        push(index);
+                        if (isStatic) {
+                            visitInsn(Opcodes.ACONST_NULL);
+                        } else {
+                            loadThis();
+                        }
+                        loadArgsAsObjects(this, desc, isStatic);
+                        invokeStatic(Type.getObjectType(HOOKS), ENTER_ARGS_HOOK);
+                        return;
+                    }
                     if (captureThis) {
                         loadThis();
                         push(index);
@@ -141,6 +157,33 @@ public final class Injectors {
             visitor.visitIntInsn(Opcodes.SIPUSH, value);
         } else {
             visitor.visitLdcInsn(value);
+        }
+    }
+
+    /**
+     * Аргументы метода массивом {@code Object[]} — чисто на стеке, без новых локальных
+     * переменных: так кадры (StackMapTable) остаются валидными без пересчёта, а примитивы
+     * упаковываются по своему дескриптору.
+     */
+    private static void loadArgsAsObjects(GeneratorAdapter adapter, String desc, boolean isStatic) {
+        Type[] arguments = Type.getArgumentTypes(desc);
+        adapter.push(arguments.length);
+        adapter.newArray(Type.getType(Object.class));
+        int slot = isStatic ? 0 : 1;
+        for (int index = 0; index < arguments.length; index++) {
+            Type argument = arguments[index];
+            adapter.dup();
+            adapter.push(index);
+            // visitVarInsn, а не loadLocal: AdviceAdapter ещё не знает типов локальных
+            // переменных на входе метода (loadLocal требует зарегистрированный тип)
+            adapter.visitVarInsn(argument.getOpcode(Opcodes.ILOAD), slot);
+            if (argument.getSort() == Type.OBJECT || argument.getSort() == Type.ARRAY) {
+                // ссылка уже Object-совместима
+            } else {
+                adapter.box(argument);
+            }
+            adapter.arrayStore(Type.getType(Object.class));
+            slot += argument.getSize();
         }
     }
 

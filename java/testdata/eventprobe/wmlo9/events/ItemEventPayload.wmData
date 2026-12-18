@@ -1,0 +1,20 @@
+pkg wmlo9.events
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Payload события использования предмета. Имена полей — контракт с Java-стороной:
+// x/y/z — блок, px/py/pz — точная позиция, itemId — номер предмета в реестре,
+// hand — рука (0 основная, 1 вторая), tick — тик кадра мира.
+struct ItemEventPayload {
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub z: i32 = 0
+    pub itemId: i32 = 0
+    pub count: i32 = 0
+    pub hand: i32 = 0
+    pub px: f64 = 0.0
+    pub py: f64 = 0.0
+    pub pz: f64 = 0.0
+    pub tick: i64 = 0
+}

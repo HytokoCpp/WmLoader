@@ -36,14 +36,17 @@ public final class EventBus implements Hooks.EventSink {
     private volatile RingBuffer fromNative;
     private volatile WmBridge bridge;
     private volatile int tickEventId = -1;
+    private volatile CommandDispatcher commands;
     private volatile long lastTickNanos;
     private final AtomicLong eventsPublished = new AtomicLong();
+    private final AtomicLong commandsCompleted = new AtomicLong();
     private final AtomicLong nativeRecords = new AtomicLong();
     private final AtomicLong faults = new AtomicLong();
     private final byte[] scratch = new byte[16];
     private final MemorySegment scratchSegment = MemorySegment.ofArray(scratch);
     private final AtomicLong[] enterCounts = new AtomicLong[MAX_POINTS];
     private final AtomicLong[] exitCounts = new AtomicLong[MAX_POINTS];
+    private final ArgsAction[] onArgs = new ArgsAction[MAX_POINTS];
 
     public EventBus() {
         for (int i = 0; i < MAX_POINTS; i++) {
@@ -150,6 +153,8 @@ public final class EventBus implements Hooks.EventSink {
                 nativeRecords.incrementAndGet();
                 if (reply.kind() == 0x0104) {
                     faults.incrementAndGet();
+                } else if (reply.kind() == KIND_CALL) {
+                    completeCall(target, reply);
                 }
             }
             repliesDrained.addAndGet(drained);
@@ -169,9 +174,46 @@ public final class EventBus implements Hooks.EventSink {
         return drained;
     }
 
+    /**
+     * Команда мода: запись {@code CALL {u32 desc; u32 argc; i64 a; i64 b}} в обратном кольце.
+     * Исполняем дескриптор и отвечаем {@code wml_complete(seq, status, value)} — по нему мод
+     * забирает ответ через {@code wml_take_result}. Без {@link CommandDispatcher} команду не
+     * исполняем: молча ответить нулём хуже, чем не ответить вовсе (мод увидит «ответа нет»).
+     */
+    private void completeCall(WmBridge target, WmBridge.Reply reply) {
+        CommandDispatcher dispatcher = commands;
+        byte[] payload = reply.payload();
+        if (dispatcher == null || payload.length < 16) {
+            return;
+        }
+        int desc = readInt(payload, 0);
+        long a = readLong(payload, 8);
+        long b = readLong(payload, 16);
+        long[] out = new long[2];
+        int status = dispatcher.execute(desc, a, b, out);
+        target.complete(reply.seq(), status, out[0]);
+        commandsCompleted.incrementAndGet();
+    }
+
+    private static int readInt(byte[] payload, int offset) {
+        return (payload[offset] & 0xFF)
+                | (payload[offset + 1] & 0xFF) << 8
+                | (payload[offset + 2] & 0xFF) << 16
+                | (payload[offset + 3] & 0xFF) << 24;
+    }
+
+    private static long readLong(byte[] payload, int offset) {
+        long value = 0;
+        for (int index = 0; index < 8; index++) {
+            value |= (long) (payload[offset + index] & 0xFF) << (8 * index);
+        }
+        return value;
+    }
+
     public String stats() {
         return "тиков " + ticks.get() + ", записей в натив " + published.get()
                 + ", событий " + eventsPublished.get()
+                + (commandsCompleted.get() > 0 ? ", команд исполнено " + commandsCompleted.get() : "")
                 + ", ответов вычитано " + repliesDrained.get() + "/" + nativeRecords.get()
                 + (faults.get() > 0 ? ", FAULT " + faults.get() : "")
                 + (tickEventId > 0 ? ", событие тика " + tickEventId : ", событие тика не привязано")
@@ -180,6 +222,23 @@ public final class EventBus implements Hooks.EventSink {
 
     public long faults() {
         return faults.get();
+    }
+
+    public long ticks() {
+        return ticks.get();
+    }
+
+    public long eventsPublished() {
+        return eventsPublished.get();
+    }
+
+    public long commandsCompleted() {
+        return commandsCompleted.get();
+    }
+
+    /** Исполнитель команд мода ({@code wml.echo}, …): отвечает {@code wml_complete}. */
+    public void bindCommands(CommandDispatcher dispatcher) {
+        this.commands = dispatcher;
     }
 
     @SuppressWarnings("unchecked")
@@ -231,6 +290,32 @@ public final class EventBus implements Hooks.EventSink {
         if (action != null) {
             action.accept(self);
         }
+    }
+
+    /** Маршрут «вход метода с аргументами»: точки вида {@code item.use}, {@code block.attack}. */
+    public void bindEnterArgs(int pointIndex, ArgsAction action) {
+        if (pointIndex < 0 || pointIndex >= MAX_POINTS) {
+            throw new IllegalArgumentException("индекс точки вне диапазона: " + pointIndex);
+        }
+        onArgs[pointIndex] = action;
+    }
+
+    @Override
+    public void onPointArgs(int pointIndex, Object self, Object[] args) {
+        if (pointIndex < 0 || pointIndex >= MAX_POINTS) {
+            return;
+        }
+        enterCounts[pointIndex].incrementAndGet();
+        ArgsAction action = onArgs[pointIndex];
+        if (action != null) {
+            action.accept(self, args);
+        }
+    }
+
+    /** Действие с получателем и аргументами вызова. */
+    @FunctionalInterface
+    public interface ArgsAction {
+        void accept(Object self, Object[] args);
     }
 
     public void bindEnter(int pointIndex, Runnable action) {
@@ -285,6 +370,11 @@ public final class EventBus implements Hooks.EventSink {
             }
         }
         for (java.util.function.Consumer<Object> action : onEnterWithSelf) {
+            if (action != null) {
+                bound++;
+            }
+        }
+        for (ArgsAction action : onArgs) {
             if (action != null) {
                 bound++;
             }

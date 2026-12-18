@@ -134,7 +134,24 @@ public final class WmPremain {
                 }
                 net.wmloader.bridge.WmBridge nativeBridge = attachNativeCore(runtime, config, home, bus);
                 final java.util.concurrent.atomic.AtomicBoolean creativeOnce = creativeCheckDone;
-                Runnable tickAction = () -> {
+                final net.wmloader.runtime.WorldSnapshot world =
+                        nativeBridge != null && config.publishSnapshot()
+                                ? net.wmloader.runtime.WorldSnapshot.attach(nativeBridge, side)
+                                : null;
+                if (nativeBridge != null) {
+                    bus.bindCommands(new net.wmloader.runtime.CommandDispatcher(nativeBridge));
+                }
+                final net.wmloader.runtime.EventRoutes eventRoutes = net.wmloader.runtime.EventRoutes.build(
+                        nativeBridge, bus, home.resolve(config.modsDir()),
+                        config.events().stream()
+                                .map(binding -> new net.wmloader.runtime.EventRoutes.Binding(
+                                        binding.id(), binding.fqn(), binding.point()))
+                                .toList(),
+                        report);
+                if (eventRoutes != null) {
+                    eventRoutes.bind();
+                }
+                java.util.function.Consumer<Object> tickAction = self -> {
                     try {
                         if (config.verifyCreative() && creativeOnce.compareAndSet(false, true)) {
                             // компоненты данных связываются только после загрузки мира — ждём первый тик
@@ -145,6 +162,10 @@ public final class WmPremain {
                             }
                         }
                         bus.publishTick();
+                        // кадр мира собирается до pump: обработчик тика мода читает уже этот кадр
+                        if (world != null) {
+                            world.publish(self);
+                        }
                         if (nativeBridge != null) {
                             nativeBridge.pump(config.pumpBudgetMicros());
                         }
@@ -156,7 +177,11 @@ public final class WmPremain {
                 for (String id : java.util.List.of("tick.client", "tick.server")) {
                     net.wmloader.profile.ResolvedPoint tickPoint = report.resolved().get(id);
                     if (tickPoint != null) {
-                        bus.bindEnter(tickPoint.index(), tickAction);
+                        if ("this".equals(tickPoint.spec().capture())) {
+                            bus.bindEnterWithSelf(tickPoint.index(), tickAction);
+                        } else {
+                            bus.bindEnter(tickPoint.index(), () -> tickAction.accept(null));
+                        }
                     }
                 }
                 if (config.tickEventId() > 0) {
@@ -167,7 +192,9 @@ public final class WmPremain {
                 WmLog.info(runtime.describe());
                 WmLog.info("маршрутов событий: " + bus.boundPoints());
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                    WmLog.info("итог: трансформировано классов " + transformer.transformed().size()
+                    WmLog.info("снимок мира: кадров " + (world == null ? 0 : world.frames())
+                            + (eventRoutes == null ? "" : ", " + eventRoutes.describe())
+                            + ", итог: трансформировано классов " + transformer.transformed().size()
                             + " " + transformer.transformed()
                             + ", срабатываний advice " + net.wmloader.runtime.Hooks.total()
                             + "; шина: " + bus.stats()

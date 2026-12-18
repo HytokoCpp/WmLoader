@@ -58,6 +58,11 @@ public final class Hooks {
         default void onPointExitWithSelf(int pointIndex, Object self) {
             onPointExit(pointIndex);
         }
+
+        /** Вход метода вместе с аргументами: нужен точкам вида {@code item.use} (Level, Player, hand). */
+        default void onPointArgs(int pointIndex, Object self, Object[] args) {
+            onPointWithSelf(pointIndex, self);
+        }
     }
 
     public static void installSink(EventSink eventSink) {
@@ -96,6 +101,25 @@ public final class Hooks {
             EventSink current = sink;
             if (current != null) {
                 current.onPointWithSelf(pointIndex, self);
+            }
+        } catch (Throwable ignored) {
+            // из чужого метода исключения не выпускаем
+        }
+    }
+
+    /**
+     * Advice на вход метода с аргументами: {@code capture: args} в профиле.
+     * {@code self} — получатель или {@code null} у статического метода.
+     */
+    public static void enterArgs(int pointIndex, Object self, Object[] args) {
+        try {
+            TOTAL.incrementAndGet();
+            if (pointIndex >= 0 && pointIndex < PER_POINT.length()) {
+                PER_POINT.incrementAndGet(pointIndex);
+            }
+            EventSink current = sink;
+            if (current != null) {
+                current.onPointArgs(pointIndex, self, args);
             }
         } catch (Throwable ignored) {
             // из чужого метода исключения не выпускаем

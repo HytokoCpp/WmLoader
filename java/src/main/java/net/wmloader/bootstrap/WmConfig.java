@@ -30,17 +30,24 @@ public record WmConfig(
         int pumpBudgetMicros,
         String contentFile,
         int tickEventId,
-        boolean verifyCreative) {
+        boolean verifyCreative,
+        boolean publishSnapshot) {
 
-    /** Привязка события из метаданных мода к числовому id, который понимает ядро. */
-    public record EventBinding(int id, String fqn) {
+    /**
+     * Привязка события из метаданных мода к числовому id, который понимает ядро.
+     * {@code point} — точка профиля, из которой Java публикует это событие
+     * ({@code item.use}, {@code block.attack} …); пусто — только привязка в ядре,
+     * публикует кто-то другой (например, сам мод через {@code wml_dispatch}).
+     */
+    public record EventBinding(int id, String fqn, String point) {
     }
 
     public static final String DEFAULT_PROFILE = "minecraft-26.3";
 
     public static WmConfig defaults() {
         return new WmConfig(DEFAULT_PROFILE, "profiles", "mods", WmBridge.defaultLibraryName(),
-                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000, "content.json", -1, false);
+                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000,
+                "content.json", -1, false, true);
     }
 
     public static WmConfig load(Path home) throws IOException {
@@ -61,7 +68,8 @@ public record WmConfig(
             for (Object item : Json.asList(root.get("events"))) {
                 Map<String, Object> binding = Json.asMap(item);
                 events.add(new EventBinding(
-                        Json.asInt(binding.get("id")), Json.asString(binding.get("fqn"))));
+                        Json.asInt(binding.get("id")), Json.asString(binding.get("fqn")),
+                        Json.optString(binding, "point", "")));
             }
         }
         return new WmConfig(
@@ -79,7 +87,8 @@ public record WmConfig(
                 Json.optInt(root, "pumpBudgetMicros", defaults.pumpBudgetMicros),
                 Json.optString(root, "contentFile", defaults.contentFile),
                 Json.optInt(root, "tickEventId", defaults.tickEventId),
-                Json.optBoolean(root, "verifyCreative", defaults.verifyCreative));
+                Json.optBoolean(root, "verifyCreative", defaults.verifyCreative),
+                Json.optBoolean(root, "publishSnapshot", defaults.publishSnapshot));
     }
 
     public Path profileFile(Path home) {

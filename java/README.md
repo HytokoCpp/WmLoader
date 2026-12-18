@@ -1,5 +1,8 @@
 # WmLoader — Java-часть
 
+<!-- SPDX-FileCopyrightText: 2026 Hytoko_cpp
+     SPDX-License-Identifier: PolyForm-Strict-1.0.0 -->
+
 Сторона загрузчика, которая живёт в JVM: профиль версии как данные, трансформер на ASM,
 агент (`premain`), мост в нативное ядро через `java.lang.foreign`, регистрация контента,
 креатив, шина событий и публикация снимка мира.

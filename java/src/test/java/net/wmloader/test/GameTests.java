@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.test;
 
 /**
@@ -17,6 +20,8 @@ public final class GameTests {
                 "RedirectTest",
                 "RegistryBridgeTest",
                 "NativeBridgeTest",
-                "NativeEventTest"));
+                "NativeEventTest",
+                "InjectArgsTest",
+                "EventChainTest"));
     }
 }

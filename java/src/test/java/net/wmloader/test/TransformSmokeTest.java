@@ -27,7 +27,7 @@ public final class TransformSmokeTest {
 
     private static final String HOOKS = "net/wmloader/runtime/Hooks";
     private static final java.util.Set<String> HOOK_METHODS = java.util.Set.of(
-            "enter", "exit", "wrap", "fieldGet", "fieldSet", "enterThis", "exitThis");
+            "enter", "exit", "wrap", "fieldGet", "fieldSet", "enterThis", "exitThis", "enterArgs");
 
     public static void main(String[] args) throws Exception {
         TestSupport.requireGame("TransformSmokeTest");
