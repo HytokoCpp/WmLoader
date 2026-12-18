@@ -94,12 +94,16 @@ public final class WmTransformer implements ClassFileTransformer {
                 if ((access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
                     return delegate;
                 }
-                ResolvedPoint point = index.forMethod(dotted, name, descriptor);
-                if (point == null) {
+                List<ResolvedPoint> points = index.forMethod(dotted, name, descriptor);
+                if (points.isEmpty()) {
                     return delegate;
                 }
-                injected[0]++;
-                return Injectors.apply(delegate, access, point);
+                MethodVisitor chained = delegate;
+                for (ResolvedPoint point : points) {
+                    chained = Injectors.apply(chained, access, point);
+                }
+                injected[0] += points.size();
+                return chained;
             }
         };
 

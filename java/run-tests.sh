@@ -4,8 +4,22 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-JAVA_HOME="${JAVA_HOME:-/Users/bogdanhytokovich/Library/Java/JavaVirtualMachines/openjdk-25.0.2/Contents/Home}"
-ASM_DIR="${ASM_DIR:-$PWD/lib/asm}"
+if [ -z "${JAVA_HOME:-}" ]; then
+    JAVA_HOME="$(/usr/libexec/java_home -v 25 2>/dev/null || true)"
+fi
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "$JAVA_HOME/bin/javac" ]; then
+    echo "build: не найдена JDK 25 — задайте JAVA_HOME (нужен javac из JDK 25)" >&2
+    exit 2
+fi
+if [ -z "${ASM_DIR:-}" ]; then
+    for candidate in "$PWD/../third_party/asm" "$PWD/lib/asm"; do
+        if compgen -G "$candidate/*.jar" > /dev/null; then
+            ASM_DIR="$candidate"
+            break
+        fi
+    done
+fi
+ASM_DIR="${ASM_DIR:-$PWD/../third_party/asm}"
 
 CP="out/main:out/test"
 for jar in "$ASM_DIR"/*.jar; do
@@ -27,6 +41,7 @@ run RingBufferTest
 run ProfileResolveTest
 run TransformSmokeTest
 run ClassLoaderTest
+run RedirectTest
 
 if [ "$FAILED" -ne 0 ]; then
     echo "run-tests: ЕСТЬ ПРОВАЛЫ"

@@ -41,6 +41,7 @@ public final class TransformSmokeTest {
 
             int classes = 0;
             int points = 0;
+            int methodsWithHooks = 0;
             for (String className : index.classes()) {
                 byte[] original = source.bytes(className);
                 TestSupport.checkNotNull(original, "класс " + className + " читается из jar");
@@ -53,7 +54,9 @@ public final class TransformSmokeTest {
                     continue;
                 }
                 classes++;
-                points += countHookCalls(transformed);
+                int hooksInClass = countHookCalls(transformed);
+                points += hooksInClass;
+                methodsWithHooks += countMethodsWithHooks(transformed);
                 checkStructure(className, transformed);
 
                 byte[] again = transformer.transform(
@@ -62,7 +65,10 @@ public final class TransformSmokeTest {
             }
 
             int expectedPoints = all.size();
-            TestSupport.checkEquals(expectedPoints, points, "число инъецированных вызовов совпадает с числом точек");
+            TestSupport.check(points >= expectedPoints,
+                    "вызовов-хуков не меньше числа точек (" + points + " >= " + expectedPoints + ")");
+            TestSupport.checkEquals(index.methodCount(), methodsWithHooks,
+                    "каждый целевой метод получил хотя бы один хук");
             TestSupport.check(classes > 0, "трансформировано классов: " + classes);
 
             byte[] untouched = transformer.transform(
@@ -82,6 +88,30 @@ public final class TransformSmokeTest {
                         + (problems.isEmpty() ? "" : problems.get(0)));
     }
 
+    private static int countMethodsWithHooks(byte[] bytes) {
+        int[] counter = {0};
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                return new MethodVisitor(Opcodes.ASM9) {
+                    private boolean seen;
+
+                    @Override
+                    public void visitMethodInsn(
+                            int opcode, String owner, String name, String descriptor, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKESTATIC && HOOKS.equals(owner)
+                                && ("enter".equals(name) || "exit".equals(name) || "wrap".equals(name)) && !seen) {
+                            seen = true;
+                            counter[0]++;
+                        }
+                    }
+                };
+            }
+        }, 0);
+        return counter[0];
+    }
+
     private static int countHookCalls(byte[] bytes) {
         int[] counter = {0};
         new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
@@ -92,7 +122,9 @@ public final class TransformSmokeTest {
                     @Override
                     public void visitMethodInsn(
                             int opcode, String owner, String name, String descriptor, boolean isInterface) {
-                        if (opcode == Opcodes.INVOKESTATIC && HOOKS.equals(owner) && "enter".equals(name)) {
+                        if (opcode == Opcodes.INVOKESTATIC
+                                && HOOKS.equals(owner)
+                                && ("enter".equals(name) || "exit".equals(name) || "wrap".equals(name))) {
                             counter[0]++;
                         }
                     }

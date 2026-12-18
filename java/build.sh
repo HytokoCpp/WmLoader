@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
-# Оффлайн-сборка Java-части WmLoader: javac + ASM из lib/asm (или из ASM_DIR).
+# Оффлайн-сборка Java-части WmLoader: javac + ASM из third_party/asm (или из ASM_DIR).
 # Артефакты: wmloader.jar (классы ядра) и wmloader-agent.jar (ядро + ASM, для -javaagent).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-JAVA_HOME="${JAVA_HOME:-/Users/bogdanhytokovich/Library/Java/JavaVirtualMachines/openjdk-25.0.2/Contents/Home}"
-ASM_DIR="${ASM_DIR:-$PWD/lib/asm}"
+if [ -z "${JAVA_HOME:-}" ]; then
+    JAVA_HOME="$(/usr/libexec/java_home -v 25 2>/dev/null || true)"
+fi
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "$JAVA_HOME/bin/javac" ]; then
+    echo "build: не найдена JDK 25 — задайте JAVA_HOME (нужен javac из JDK 25)" >&2
+    exit 2
+fi
+if [ -z "${ASM_DIR:-}" ]; then
+    for candidate in "$PWD/../third_party/asm" "$PWD/lib/asm"; do
+        if compgen -G "$candidate/*.jar" > /dev/null; then
+            ASM_DIR="$candidate"
+            break
+        fi
+    done
+fi
+ASM_DIR="${ASM_DIR:-$PWD/../third_party/asm}"
 OUT=out
 
 if [ ! -x "$JAVA_HOME/bin/javac" ]; then
@@ -27,6 +41,7 @@ rm -rf "$OUT/main" "$OUT/test" "$OUT/agent"
 mkdir -p "$OUT/main" "$OUT/test" "$OUT/agent"
 
 echo "build: javac ($("$JAVA_HOME/bin/java" -version 2>&1 | head -1))"
+echo "build: ASM из $ASM_DIR"
 find src/main/java -name '*.java' > "$OUT/sources-main.txt"
 "$JAVA_HOME/bin/javac" --release 25 -encoding UTF-8 -Xlint:all,-restricted -cp "$CP" -d "$OUT/main" @"$OUT/sources-main.txt"
 

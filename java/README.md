@@ -7,16 +7,19 @@
 
 ## Сборка
 
-Gradle на машине нет, поэтому сборка — `javac` + `jar`:
+Gradle на машине нет, поэтому сборка — `javac` + `jar`; ASM берётся из `../third_party/asm`:
 
 ```bash
 cd WmLoader/java
 ./build.sh
 ```
 
-Переменные: `JAVA_HOME` (по умолчанию `/Users/bogdanhytokovich/Library/Java/JavaVirtualMachines/openjdk-25.0.2/Contents/Home`),
-`ASM_DIR` (по умолчанию `lib/asm`). Когда WMLO-5 вендорит ASM в `third_party/asm/`, достаточно
-`ASM_DIR=../third_party/asm ./build.sh` — код менять не нужно.
+Переменные среды:
+
+- `JAVA_HOME` — если не задан, берётся `$(/usr/libexec/java_home -v 25)`; на Linux задайте явно. Нужна именно JDK 25.
+- `ASM_DIR` — **главный источник ASM: `third_party/asm/`** (вендоренный комплект, каталог потока сборки).
+  Если его нет, скрипт падает обратно на `java/lib/asm/`, но этого каталога в репозитории нет:
+  ASM живёт только в `third_party/asm/`, дубликатов не держим.
 
 Артефакты:
 

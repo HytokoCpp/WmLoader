@@ -46,15 +46,21 @@ public final class Injectors {
             case WRAP_RETURN -> new AdviceAdapter(Opcodes.ASM9, delegate, access, name, desc) {
                 @Override
                 protected void onMethodExit(int opcode) {
-                    push(index);
                     if (opcode == Opcodes.RETURN || opcode == Opcodes.ATHROW) {
+                        push(index);
                         invokeStatic(Type.getObjectType(HOOKS), EXIT_HOOK);
                         return;
                     }
                     Type returnType = Type.getReturnType(desc);
-                    int temporary = newLocal(returnType);
-                    storeLocal(temporary);
-                    loadLocal(temporary);
+                    if (returnType.getSize() != 1) {
+                        // long/double нельзя переставить через swap, а новая локальная ломает
+                        // слияние кадров в методах с ветвлениями (проверено JVM: VerifyError).
+                        throw new IllegalStateException("wrap-return не поддерживает возврат "
+                                + returnType.getClassName() + " в " + name + desc);
+                    }
+                    // [value] -> [index, value] -> [index, Object] -> [Object] -> [value']
+                    push(index);
+                    swap();
                     box(returnType);
                     invokeStatic(Type.getObjectType(HOOKS), WRAP_HOOK);
                     unbox(returnType);
