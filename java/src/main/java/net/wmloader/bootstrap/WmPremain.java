@@ -138,6 +138,9 @@ public final class WmPremain {
                         nativeBridge != null && config.publishSnapshot()
                                 ? net.wmloader.runtime.WorldSnapshot.attach(nativeBridge, side)
                                 : null;
+                if (nativeBridge != null) {
+                    bus.bindCommands(new net.wmloader.runtime.CommandDispatcher(nativeBridge));
+                }
                 final net.wmloader.runtime.EventRoutes eventRoutes = net.wmloader.runtime.EventRoutes.build(
                         nativeBridge, bus, home.resolve(config.modsDir()),
                         config.events().stream()
