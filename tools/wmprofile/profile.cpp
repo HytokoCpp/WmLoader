@@ -432,8 +432,12 @@ bool writeProfile(const ProfilePlan& plan, const GenerateOptions& options,
         const std::string agentPath = options.outDir + "/wmloader/wmloader.jar";
         const std::string corePath =
             options.outDir + "/libraries/" + plan.loaderLibraryPath;
-        const std::string clientJar =
-            options.minecraftHome + "/versions/" + plan.base.jar + "/" + plan.base.jar + ".jar";
+        Minecraft jarMinecraft(options.minecraftHome);
+        std::string clientJar = jarMinecraft.clientJarPath(plan.base.jar);
+        if (clientJar.empty()) {
+            clientJar = options.minecraftHome + "/versions/" + plan.base.jar + "/" +
+                        plan.base.jar + ".jar";
+        }
 
         std::ostringstream script;
         script << "#!/usr/bin/env bash\n"

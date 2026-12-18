@@ -111,7 +111,16 @@ std::string libraryPathFromName(const std::string& name) {
 Minecraft::Minecraft(std::string home) : home_(std::move(home)) {}
 
 bool Minecraft::exists() const {
-    return isDirectory(versionsDir());
+    // Две раскладки: обычный .minecraft с versions/<id>/<id>.json и «каталог версии»
+    // (runtime/26.3 из tools/fetch-vanilla.sh), где json лежит прямо в каталоге.
+    if (isDirectory(versionsDir())) return true;
+    for (const std::string& entry : listDir(home_)) {
+        if (entry.size() > 5 && entry.compare(entry.size() - 5, 5, ".json") == 0 &&
+            entry != "version_manifest_v2.json") {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::string Minecraft::versionsDir() const { return home_ + "/versions"; }
@@ -120,18 +129,41 @@ std::string Minecraft::assetsDir() const { return home_ + "/assets"; }
 
 std::vector<std::string> Minecraft::versionIds() const {
     std::vector<std::string> ids;
-    for (const std::string& entry : listDir(versionsDir())) {
-        if (isFile(versionsDir() + "/" + entry + "/" + entry + ".json")) ids.push_back(entry);
+    if (isDirectory(versionsDir())) {
+        for (const std::string& entry : listDir(versionsDir())) {
+            if (isFile(versionsDir() + "/" + entry + "/" + entry + ".json")) ids.push_back(entry);
+        }
+    }
+    if (ids.empty()) {
+        // Плоская раскладка: каталог версии (runtime/26.3).
+        for (const std::string& entry : listDir(home_)) {
+            if (entry.size() > 5 && entry.compare(entry.size() - 5, 5, ".json") == 0 &&
+                entry != "version_manifest_v2.json") {
+                ids.push_back(entry.substr(0, entry.size() - 5));
+            }
+        }
     }
     return ids;
 }
 
+std::string Minecraft::clientJarPath(const std::string& jarId) const {
+    const std::string nested = versionsDir() + "/" + jarId + "/" + jarId + ".jar";
+    if (isFile(nested)) return nested;
+    const std::string flat = home_ + "/client.jar";
+    if (isFile(flat)) return flat;
+    const std::string flatNamed = home_ + "/" + jarId + ".jar";
+    if (isFile(flatNamed)) return flatNamed;
+    return std::string();
+}
+
 bool Minecraft::hasVersion(const std::string& id) const {
-    return isFile(versionsDir() + "/" + id + "/" + id + ".json");
+    return isFile(versionsDir() + "/" + id + "/" + id + ".json") ||
+           isFile(home_ + "/" + id + ".json");
 }
 
 bool Minecraft::loadRaw(const std::string& id, Json& out, std::string& error) const {
-    const std::string path = versionsDir() + "/" + id + "/" + id + ".json";
+    std::string path = versionsDir() + "/" + id + "/" + id + ".json";
+    if (!isFile(path)) path = home_ + "/" + id + ".json";   // раскладка runtime/<id>/
     std::string text;
     if (!readFile(path, text)) {
         error = "нет файла версии: " + path;
@@ -262,7 +294,7 @@ void Minecraft::verifyLibraries(VersionInfo& out, bool withHashes) const {
 
 void Minecraft::finish(VersionInfo& out) const {
     if (out.jar.empty()) out.jar = out.id;
-    out.jarPresent = isFile(versionsDir() + "/" + out.jar + "/" + out.jar + ".jar");
+    out.jarPresent = !clientJarPath(out.jar).empty();
 
     if (!out.assets.empty()) {
         out.assetIndexFile = assetsDir() + "/indexes/" + out.assets + ".json";

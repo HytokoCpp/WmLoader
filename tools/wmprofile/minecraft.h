@@ -59,6 +59,9 @@ public:
     // Разрешает inheritsFrom, склеивает библиотеки и аргументы, считает полноту.
     bool load(const std::string& id, VersionInfo& out, std::string& error) const;
     bool hasVersion(const std::string& id) const;
+    // Путь к клиентскому jar: versions/<id>/<id>.jar, для раскладки runtime/<id>/ —
+    // <home>/client.jar. Пустая строка, если файла нет.
+    std::string clientJarPath(const std::string& jarId) const;
 
 private:
     bool loadRaw(const std::string& id, Json& out, std::string& error) const;

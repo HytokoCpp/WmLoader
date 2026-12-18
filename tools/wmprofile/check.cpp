@@ -375,11 +375,12 @@ bool runChecks(const CheckOptions& options, CheckReport& report, std::string& er
         seenKeys.push_back(key);
         classpath.push_back(path);
     }
-    if (!merged.jarPresent) {
+    const std::string clientJar = minecraft.clientJarPath(merged.jar);
+    if (clientJar.empty()) {
         addWarn(report, p6, "клиентский jar не найден: versions/" + merged.jar + "/" + merged.jar +
-                                ".jar");
+                                ".jar (или runtime/" + merged.jar + "/client.jar)");
     } else {
-        classpath.push_back(minecraft.versionsDir() + "/" + merged.jar + "/" + merged.jar + ".jar");
+        classpath.push_back(clientJar);
     }
     if (classpath.empty()) {
         addFail(report, p6, "classpath пуст");
