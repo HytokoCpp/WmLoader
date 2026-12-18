@@ -65,6 +65,7 @@ public:
     void setGeneration(std::uint64_t value) { generation_ = value; }
     std::uint32_t descHash() const { return descHash_; }
     void setDescHash(std::uint32_t hash) { descHash_ = hash; }
+    void setSnapshotHash(std::uint32_t hash) { snapshotHash_ = hash; }
 
 private:
     struct Cursor {
@@ -97,6 +98,7 @@ private:
     std::uint32_t offsets_[6] = {0, 0, 0, 0, 0, 0};  // j2nHdr, j2nData, n2jHdr, n2jData, replies, -
     std::uint64_t generation_ = 1;
     std::uint32_t descHash_ = 0;
+    std::uint32_t snapshotHash_ = 0;
     std::uint64_t seqInbound_ = 0;
     std::uint64_t seqOutbound_ = 0;
 };

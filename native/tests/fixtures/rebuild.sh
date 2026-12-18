@@ -29,12 +29,16 @@ rm -rf "$out/api-src"
 cp -R "$here/../../api/org.wmloader.api" "$out/api-src"
 sed -i '' "s|@WMLOADER_LIB@|$loader|" "$out/api-src/org/wmloader/api/Wm.link" 2>/dev/null || true
 sed -i '' "s|@WMLOADER_LIB@|$loader|" "$out/api-src/org/wmloader/api/Wm.wmLink"
+# .wmLink фикстур ссылаются на ядро абсолютным путём — подставляем путь сборки.
+while IFS= read -r wmlink; do
+    sed -i '' "s|@WMLOADER_LIB@|$loader|" "$wmlink"
+done < <(find "$here" -name "*.wmLink")
 "$wrkmine" build "$out/api-src" --out "$out/fix-api" >/dev/null
 mkdir -p "$store/org.wmloader.api/1.0.0"
 cp "$out/fix-api/WmLoaderApi.wmMeta" "$out/fix-api/libWmLoaderApi.dylib" "$store/org.wmloader.api/1.0.0/"
 
 echo "== тестовые моды (ядро соберёт их само, здесь — проверка компилируемости)"
-for mod in retmod eventmod deps/consumer; do
+for mod in retmod eventmod deps/consumer crashmod crashinit statemod bridgemod tickmod; do
     "$wrkmine" build "$here/$mod" --out "$out/fix-$(basename "$mod")" >/dev/null
     echo "   ok $mod"
 done

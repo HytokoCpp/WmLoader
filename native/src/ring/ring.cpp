@@ -118,6 +118,7 @@ int32_t Ring::create(int64_t requestedBytes) {
     storeU64(ctrl + 0x30, generation_);
     storeU64(ctrl + 0x38, 0);  // coreBuildId заполняет ядро при инициализации
     storeU64(ctrl + 0x40, static_cast<std::uint64_t>(getpid()));
+    storeU32(ctrl + 0x48, snapshotHash_);  // хеш схемы снимка мира
 
     for (int which = 0; which < 2; ++which) {
         std::uint8_t* hdr = header(which);

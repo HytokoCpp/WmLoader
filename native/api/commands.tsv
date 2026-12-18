@@ -1,0 +1,10 @@
+# Таблица команд мод ↔ JVM. Единственный источник правды для нативного ядра и
+# Java-стороны: из неё генерируются wmloader/commands.gen.h и WmlCommands.java,
+# а её же хеш уходит в CTRL как descHash (рассинхрон ловится на старте).
+# Формат: id <TAB> имя <TAB> argc <TAB> аргументы <TAB> ответ
+1	wml.echo	2	a:i64,b:i64	value:i64
+2	wml.snapshot_get	1	key:i32	value:i64
+3	wml.snapshot_tick	0	-	value:i64
+4	wml.mod_count	0	-	value:i64
+5	wml.event_count	0	-	value:i64
+6	wml.generation	0	-	value:i64

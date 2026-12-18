@@ -20,8 +20,11 @@
 #include <set>
 #include <sstream>
 
+#include <unordered_map>
+
 #include "abi/signature.h"
 #include "event/bus.h"
+#include "fault/guard.h"
 #include "mod/deps.h"
 #include "wmloader/wml_api.h"
 
@@ -390,6 +393,22 @@ const MetaType* findTypeAnywhere(const std::string& fqn) {
     return nullptr;
 }
 
+ModEntry* modOwningType(const MetaType& type) {
+    const std::string package = type.pkg();
+    for (auto& mod : registry().mods) {
+        if (mod->handle == nullptr) continue;
+        if (mod->meta.packageName == package) return mod.get();
+        if (mod->meta.findType(type.fqn) != nullptr) return mod.get();
+        for (const MetaResolved& resolved : mod->meta.resolved) {
+            if (resolved.pkg == package) return mod.get();
+        }
+    }
+    for (auto& mod : registry().mods) {
+        if (mod->handle != nullptr) return mod.get();
+    }
+    return nullptr;
+}
+
 ModEntry* findModBySymbol(const std::string& symbol) {
     // wm$<pkg>$<Type>$<member> — пакет это второй сегмент.
     if (symbol.rfind("wm$", 0) != 0) return nullptr;
@@ -414,6 +433,32 @@ void* mountInstance(ModEntry& mod, const std::string& alias) {
     return reinterpret_cast<void* (*)()>(getter)();
 }
 
+// Ссылочные поля (class/event) экземпляра, которые остались нулевыми, создаём
+// сами: без mount (компилятор 1.1.0 не монтирует event-типы) поле `val state: T`
+// осталось бы null, и обработчик падал бы на первом же обращении.
+void initializeReferenceFieldsImpl(ModEntry& mod, const MetaType& type,
+                                   std::uint8_t* instance, int depth) {
+    if (depth > 3 || instance == nullptr) return;
+    for (const MetaField& field : type.fields) {
+        const MetaType* fieldType = findTypeAnywhere(field.type);
+        if (fieldType == nullptr) continue;
+        if (fieldType->kind != 2 && fieldType->kind != 4) continue;
+        if (field.size != 8 || field.offset + 8 > type.instanceSize) continue;
+        std::uint64_t pointer = 0;
+        std::memcpy(&pointer, instance + field.offset, 8);
+        if (pointer != 0) continue;
+        void* nested = nullptr;
+        if (ensureSelf(mod, *fieldType, &nested) != WML_OK || nested == nullptr) continue;
+        std::memcpy(instance + field.offset, &nested, 8);
+        log(LogLevel::Info, "поле `" + field.name + "` (" + field.type +
+                                ") экземпляра `" + type.fqn + "` создано ядром");
+    }
+}
+
+void initializeReferenceFields(ModEntry& mod, const MetaType& type, void* instance, int depth) {
+    initializeReferenceFieldsImpl(mod, type, static_cast<std::uint8_t*>(instance), depth);
+}
+
 int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out) {
     auto found = mod.selves.find(type.fqn);
     if (found == mod.selves.end()) {
@@ -430,36 +475,66 @@ int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out) {
         }
         auto insert = mod.selves.emplace(type.fqn, std::vector<std::uint8_t>(size, 0));
         found = insert.first;
-        // Событие: экземпляр берём у мода через `wm_mount$<alias>` (§11.2 контракта),
-        // если такой символ есть; иначе остаётся wm_new по instanceSize.
-        if (type.kind == 4 && mod.meta.hasModName()) {
-            const std::string prefix =
-                "wm$" + mod.meta.packageName + "$" + mod.meta.modName + "$wm_mount$";
-            for (const MetaEvent& event : mod.meta.events) {
-                if (event.fqn != type.fqn) continue;
-                for (const std::string& alias : {std::string("guard"), std::string("watch")}) {
-                    if (void* getter = resolveSymbol(mod, prefix + alias)) {
-                        void* instance = reinterpret_cast<void* (*)()>(getter)();
-                        if (instance != nullptr) {
-                            mod.mountInstances[type.fqn] = instance;
-                            log(LogLevel::Info, "событие " + type.fqn + " взято через " + prefix +
-                                                    alias);
-                            *out = instance;
-                            return WML_OK;
-                        }
-                    }
-                }
-            }
-        }
         void* ctor = resolveSymbol(mod, "wm$" + type.pkg() + "$" + type.name() + "$wm_new");
         if (ctor != nullptr) {
             // wm_new(self) — экземпляр в нашем буфере, поля с инициализаторами.
-            reinterpret_cast<void (*)(void*)>(ctor)(found->second.data());
+            GuardFrame frame;
+            int32_t signal = WML_GUARD_ENTER(frame);
+            if (signal == 0) {
+                reinterpret_cast<void (*)(void*)>(ctor)(found->second.data());
+            }
+            guardDone(frame);
+            if (signal != 0) {
+                return fail(WML_ERR_INTERNAL, std::string("конструктор ") + type.fqn +
+                                                  " упал: " + signalName(signal));
+            }
+        }
+        // Ссылочные поля дозаполняем только при создании экземпляра: на горячем
+        // пути (вызов в цикле) это стоило дороже самого вызова.
+        if (type.kind == 2 || type.kind == 4) {
+            initializeReferenceFields(mod, type, found->second.data(), 0);
         }
     }
     *out = found->second.data();
     return WML_OK;
 }
+
+void disableMod(ModEntry& mod, std::int32_t faultCode, const std::string& message) {
+    if (mod.disabled) return;
+    log(LogLevel::Debug, "disableMod: " + mod.id + " начинаем");
+    mod.disabled = true;
+    mod.status = WML_MOD_FAILED;
+    mod.reason = message;
+    mod.inited = false;
+    clearSubscribersOwnedBy(&mod);
+    mod.selves.clear();
+    // FAULT в обратное кольцо: Java показывает игроку и не даёт звать этот мод.
+    if (Ring::instance().alive()) {
+        std::uint8_t payload[512];
+        PayloadWriter writer{payload, sizeof payload, 0, false};
+        writer.i32(faultCode);
+        writer.str(mod.meta.packageName.c_str());
+        writer.str(message.c_str());
+        if (!writer.full) {
+            Ring::instance().emit(WML_KIND_FAULT, payload, writer.used, nullptr);
+        }
+    }
+    log(LogLevel::Error, "мод " + mod.id + " выключен: " + message);
+    log(LogLevel::Debug, "disableMod: " + mod.id + " завершён");
+}
+
+namespace {
+void faultHook(const void* owner, std::int32_t signal, std::int32_t eventId) {
+    if (owner == nullptr) return;
+    // owner — это ModEntry*, который проставляется при регистрации подписки.
+    ModEntry* mod = const_cast<ModEntry*>(static_cast<const ModEntry*>(owner));
+    disableMod(*mod, kFaultHandler,
+               std::string("обработчик события ") + std::to_string(eventId) + " упал: " +
+                   signalName(signal));
+}
+}  // namespace
+
+void installModFaultHook() { setFaultHook(&faultHook); }
 
 int32_t callPlain(void* fn) {
     if (fn == nullptr) return WML_ERR_SYMBOL;
@@ -467,51 +542,153 @@ int32_t callPlain(void* fn) {
     return WML_OK;
 }
 
-int32_t callExport(const char* symbol, const char* signature, const int64_t* args,
-                   int32_t argc, int64_t* outWords, int32_t outWordCount, void* outBuffer,
-                   int64_t outCapacity) {
-    if (symbol == nullptr || symbol[0] == '\0') {
-        return fail(WML_ERR_INVALID, "wml_call: пустой символ");
-    }
-    ModEntry* mod = findModBySymbol(symbol);
-    if (mod == nullptr) {
-        return fail(WML_ERR_MOD_NOT_LOADED, std::string("символ не принадлежит загруженному моду: ") +
-                                                symbol);
-    }
-    void* fn = resolveSymbol(*mod, symbol);
-    if (fn == nullptr) {
-        return fail(WML_ERR_SYMBOL, std::string("dlsym не нашёл ") + symbol);
-    }
-    // Разбор символа: wm$<pkg>$<Type>$<member>
-    const std::string text = symbol;
-    std::vector<std::string> parts;
-    std::size_t start = 0;
-    while (true) {
-        std::size_t at = text.find('$', start);
-        if (at == std::string::npos) {
-            parts.push_back(text.substr(start));
-            break;
-        }
-        parts.push_back(text.substr(start, at - start));
-        start = at + 1;
-    }
+namespace {
+
+// Полностью разрешённый вызов: мод, функция, план и тип self. Кешируется по
+// `symbol|signature`, чтобы на горячем пути не разбирать сигнатуру и не искать мод.
+struct ResolvedCall {
+    ModEntry* mod = nullptr;
+    void* fn = nullptr;
+    CallPlan plan;
     bool needsSelf = false;
     MetaType selfType;
     bool haveSelfType = false;
-    if (parts.size() == 4 && parts[0] == "wm") {
-        const MetaType* type = mod->meta.findType(parts[1] + "/" + parts[2]);
-        if (type != nullptr && (type->kind == 2 || type->kind == 4)) {
-            needsSelf = true;
-            selfType = *type;
-            haveSelfType = true;
-        }
-    }
+};
 
-    CallPlan plan;
-    std::string error;
-    if (!buildCallPlan(mod->meta, signature == nullptr ? "" : signature, needsSelf, plan, error)) {
-        return fail(WML_ERR_UNSUPPORTED, "wml_call: " + error);
+std::unordered_map<std::string, ResolvedCall>& callCache() {
+    static std::unordered_map<std::string, ResolvedCall> cache;
+    return cache;
+}
+
+}  // namespace
+
+int32_t callExport(const char* symbol, const char* signature, const int64_t* args,
+                   int32_t argc, int64_t* outWords, int32_t outWordCount, void* outBuffer,
+                   int64_t outCapacity) {
+    setError(std::string());
+    if (symbol == nullptr || symbol[0] == '\0') {
+        return fail(WML_ERR_INVALID, "wml_call: пустой символ");
     }
+    // Горячий путь: сначала моно-кеш на один символ (типичный случай — вызов в
+    // цикле), затем общий кеш по `symbol|signature`.
+    struct InlineCache {
+        const void* symbol = nullptr;
+        const void* signature = nullptr;
+        ResolvedCall call;
+        bool valid = false;
+    };
+    static thread_local InlineCache inlineCache;
+
+    const ResolvedCall* resolvedPointer = nullptr;
+    if (inlineCache.valid && inlineCache.symbol == symbol &&
+        inlineCache.signature == signature) {
+        resolvedPointer = &inlineCache.call;
+    } else {
+    const std::string cacheKey =
+        std::string(symbol) + "|" + (signature == nullptr ? "" : signature);
+    auto cached = callCache().find(cacheKey);
+    if (cached != callCache().end()) {
+        resolvedPointer = &cached->second;
+    } else {
+        ModEntry* mod = findModBySymbol(symbol);
+        if (mod == nullptr) {
+            return fail(WML_ERR_MOD_NOT_LOADED, std::string("символ не принадлежит загруженному моду: ") +
+                                                    symbol);
+        }
+        // WMTA/3 + бит 1 flags: запись `funcs` может описывать нативную функцию —
+        // тогда канонического символа в библиотеке мода нет, звать надо C-символ из
+        // указанной библиотеки (dlopen по имени/пути).
+        void* fn = nullptr;
+        const MetaFunc* metaFunc = mod->meta.findFunc(symbol);
+        if (metaFunc != nullptr && metaFunc->isNative() && !metaFunc->cSymbol.empty()) {
+            void* libraryHandle = mod->handle;
+            if (!metaFunc->library.empty() &&
+                metaFunc->library != mod->meta.library) {
+                libraryHandle = dlopen(metaFunc->library.c_str(), RTLD_NOW | RTLD_LOCAL);
+                if (libraryHandle == nullptr) {
+                    return fail(WML_ERR_SYMBOL, "не открылась библиотека `" + metaFunc->library +
+                                                    "` для `" + metaFunc->cSymbol + "`");
+                }
+            }
+            fn = dlsym(libraryHandle, metaFunc->cSymbol.c_str());
+            if (fn != nullptr) {
+                log(LogLevel::Debug, "вызов нативной записи: " + metaFunc->cSymbol + " из " +
+                                         (metaFunc->library.empty() ? "библиотеки мода"
+                                                                    : metaFunc->library));
+            }
+        }
+        if (fn == nullptr) {
+            fn = resolveSymbol(*mod, symbol);
+        }
+        if (fn == nullptr && metaFunc != nullptr && !metaFunc->cSymbol.empty()) {
+            // Аварийный путь для файлов без маркера (WMTA/2–3): пробуем C-символ.
+            if (void* libraryHandle = dlopen(mod->meta.library.empty()
+                                                 ? nullptr
+                                                 : mod->meta.library.c_str(),
+                                             RTLD_NOW | RTLD_LOCAL)) {
+                fn = dlsym(libraryHandle, metaFunc->cSymbol.c_str());
+                if (fn != nullptr) {
+                    log(LogLevel::Warn, std::string("нативная запись `") + symbol +
+                                            "` разрешена по C-символу `" + metaFunc->cSymbol +
+                                            "` (в мете нет маркера native)");
+                }
+            }
+        }
+        if (fn == nullptr) {
+            return fail(WML_ERR_SYMBOL, std::string("dlsym не нашёл ") + symbol);
+        }
+        // Разбор символа: wm$<pkg>$<Type>$<member>
+        const std::string text = symbol;
+        std::vector<std::string> parts;
+        std::size_t start = 0;
+        while (true) {
+            std::size_t at = text.find('$', start);
+            if (at == std::string::npos) {
+                parts.push_back(text.substr(start));
+                break;
+            }
+            parts.push_back(text.substr(start, at - start));
+            start = at + 1;
+        }
+        bool needsSelf = false;
+        MetaType selfType;
+        bool haveSelfType = false;
+        if (parts.size() == 4 && parts[0] == "wm") {
+            const MetaType* type = mod->meta.findType(parts[1] + "/" + parts[2]);
+            if (type != nullptr && (type->kind == 2 || type->kind == 4)) {
+                needsSelf = true;
+                selfType = *type;
+                haveSelfType = true;
+            }
+        }
+
+        CallPlan plan;
+        std::string error;
+        if (!buildCallPlan(mod->meta, signature == nullptr ? "" : signature, needsSelf, plan, error)) {
+            return fail(WML_ERR_UNSUPPORTED, "wml_call: " + error);
+        }
+        ResolvedCall fresh;
+        fresh.mod = mod;
+        fresh.fn = fn;
+        fresh.plan = std::move(plan);
+        fresh.needsSelf = needsSelf;
+        fresh.selfType = selfType;
+        fresh.haveSelfType = haveSelfType;
+        resolvedPointer = &callCache().emplace(cacheKey, std::move(fresh)).first->second;
+    }
+    inlineCache.symbol = symbol;
+    inlineCache.signature = signature;
+    inlineCache.call = *resolvedPointer;
+    inlineCache.valid = true;
+    }
+    const ResolvedCall& resolved = *resolvedPointer;
+
+    ModEntry* mod = resolved.mod;
+    void* fn = resolved.fn;
+    const CallPlan& plan = resolved.plan;
+    const bool needsSelf = resolved.needsSelf;
+    const MetaType& selfType = resolved.selfType;
+
     if (static_cast<std::size_t>(argc) + (needsSelf ? 1u : 0u) +
             (plan.ret == CallPlan::Ret::Sret ? 1u : 0u) !=
         plan.slots.size()) {
@@ -520,8 +697,13 @@ int32_t callExport(const char* symbol, const char* signature, const int64_t* arg
                         " слотов (с self и буфером), передано " + std::to_string(argc));
     }
 
-    std::vector<std::uint64_t> words;
-    words.reserve(plan.slots.size());
+    // Слоты вызова — на стеке: аллокация вектора на каждый вызов стоила заметно.
+    std::uint64_t words[16] = {0};
+    std::size_t wordCount = 0;
+    const std::size_t slotCount = plan.slots.size();
+    if (slotCount > 16) {
+        return fail(WML_ERR_UNSUPPORTED, "wml_call: больше 16 слотов в вызове");
+    }
     if (plan.ret == CallPlan::Ret::Sret) {
         if (outBuffer == nullptr ||
             static_cast<std::uint64_t>(outCapacity) < plan.sretSize) {
@@ -529,19 +711,29 @@ int32_t callExport(const char* symbol, const char* signature, const int64_t* arg
                         "wml_call: для агрегатного результата нужен буфер >= " +
                             std::to_string(plan.sretSize) + " байт");
         }
-        words.push_back(reinterpret_cast<std::uint64_t>(outBuffer));
+        words[wordCount++] = reinterpret_cast<std::uint64_t>(outBuffer);
     }
     if (needsSelf) {
-        if (!haveSelfType) return fail(WML_ERR_INTERNAL, "не найден тип для self");
+        if (!resolved.haveSelfType) return fail(WML_ERR_INTERNAL, "не найден тип для self");
         void* self = nullptr;
         int32_t rc = ensureSelf(*mod, selfType, &self);
         if (rc != WML_OK) return rc;
-        words.push_back(reinterpret_cast<std::uint64_t>(self));
+        words[wordCount++] = reinterpret_cast<std::uint64_t>(self);
     }
-    for (int32_t i = 0; i < argc; ++i) words.push_back(static_cast<std::uint64_t>(args[i]));
+    for (int32_t i = 0; i < argc; ++i) words[wordCount++] = static_cast<std::uint64_t>(args[i]);
 
     std::uint64_t value[2] = {0, 0};
-    int32_t rc = invokePlanned(fn, plan, words.data(), words.size(), value);
+    GuardFrame frame;
+    int32_t signal = WML_GUARD_ENTER(frame);
+    int32_t rc = signal == 0 ? invokePlanned(fn, plan, words, wordCount, value)
+                             : WML_ERR_INTERNAL;
+    guardDone(frame);
+    if (signal != 0) {
+        disableMod(*mod, kFaultCall,
+                   std::string("вызов ") + symbol + " упал: " + signalName(signal));
+        return fail(WML_ERR_INTERNAL, std::string("вызов ") + symbol + " упал: " +
+                                          signalName(signal));
+    }
     if (rc == WML_OK && outWords != nullptr) {
         outWords[0] = static_cast<int64_t>(value[0]);
         if (outWordCount >= 2) outWords[1] = static_cast<int64_t>(value[1]);
@@ -747,6 +939,16 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
             log(LogLevel::Warn, "мод " + mod->id + ": WMTA/2 — старый контракт вызова "
                                 "(агрегаты по полям до WRKM-17), пересоберите мод");
         }
+        {
+            std::size_t nativeFuncs = 0;
+            for (const MetaFunc& func : mod->meta.funcs) {
+                if (func.isNative()) ++nativeFuncs;
+            }
+            log(LogLevel::Debug, "мод " + mod->id + ": записей funcs " +
+                                     std::to_string(mod->meta.funcs.size()) + ", из них native " +
+                                     std::to_string(nativeFuncs) +
+                                     (nativeFuncs != 0 ? " (маркер flags бит 1)" : ""));
+        }
         if ((flags & WML_LOAD_VERIFY) != 0) {
             // Порядок проверок (контракт WrkMine 1.1.0): целостность меты уже
             // проверена парсером (fmt/усечение/лишние байты/трейлер), дальше —
@@ -865,8 +1067,19 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
         int32_t initRc = WML_OK;
         if (init != nullptr) {
             setCurrentOwner(mod);
-            initRc = callPlain(init);
+            GuardFrame frame;
+            int32_t signal = WML_GUARD_ENTER(frame);
+            if (signal == 0) initRc = callPlain(init);
+            guardDone(frame);
             setCurrentOwner(nullptr);
+            log(LogLevel::Debug, "guard: wm_init " + mod->id + " вернул signal=" +
+                                    std::to_string(signal));
+            if (signal != 0) {
+                mod->reason = std::string("wm_init упал: ") + signalName(signal);
+                disableMod(*mod, kFaultInit, mod->reason);
+                mod->handle = nullptr;  // dlclose уже не нужен: образ остаётся
+                continue;
+            }
             mod->inited = true;
         } else {
             log(LogLevel::Warn, "мод " + mod->id + ": нет " + initSymbol +
@@ -1032,7 +1245,14 @@ int32_t unloadAll() {
         std::string unloadSymbol =
             "wm$" + mod.meta.packageName + "$" + modName + "$wm_unload";
         if (void* unload = resolveSymbol(mod, unloadSymbol)) {
-            callPlain(unload);
+            GuardFrame frame;
+            int32_t signal = WML_GUARD_ENTER(frame);
+            if (signal == 0) callPlain(unload);
+            guardDone(frame);
+            if (signal != 0) {
+                log(LogLevel::Warn, "мод " + mod.id + ": wm_unload упал (" +
+                                        signalName(signal) + "), выгружаем как есть");
+            }
         }
         mod.selves.clear();
         mod.symbols.clear();

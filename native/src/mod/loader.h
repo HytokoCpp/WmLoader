@@ -26,6 +26,7 @@ struct ModEntry {
     Meta meta;
     void* handle = nullptr;
     bool inited = false;
+    bool disabled = false;  // мод упал: больше не вызываем, подписки сняты
     bool fromSource = false;
     int32_t status = 1;  // WML_MOD_*
     std::string reason;
@@ -58,6 +59,11 @@ int32_t unloadAll();
 // Частичная перезагрузка одного мода (generation++, снятие его подписок).
 int32_t reloadMod(const std::string& modId);
 
+// Выключить мод после падения: снять подписки, отправить FAULT в кольцо.
+void disableMod(ModEntry& mod, std::int32_t faultCode, const std::string& message);
+// Зарегистрировать хук падения обработчиков (вызывает disableMod).
+void installModFaultHook();
+
 // Вызов экспорта мода (см. wml_api.h wml_call).
 int32_t callExport(const char* symbol, const char* signature, const int64_t* args,
                    int32_t argc, int64_t* outWords, int32_t outWordCount, void* outBuffer,
@@ -68,10 +74,16 @@ void* resolveSymbol(ModEntry& mod, const std::string& symbol);
 int32_t ensureSelf(ModEntry& mod, const MetaType& type, void** out);
 // Экземпляр `mount` по алиасу: wm$<pkg>$<Mod>$wm_mount$<alias>. nullptr — нет.
 void* mountInstance(ModEntry& mod, const std::string& alias);
+// Создать экземпляры для нулевых ссылочных полей (class/event) — используется и
+// для собственных экземпляров, и для полученных из mount.
+void initializeReferenceFields(ModEntry& mod, const MetaType& type, void* instance, int depth);
 ModEntry* findModByPackage(const std::string& package);
 ModEntry* findModBySymbol(const std::string& symbol);
 // Тип по полному имени: сначала в загруженных модах, затем в разрешённых зависимостях.
 const MetaType* findTypeAnywhere(const std::string& fqn);
+// Мод, через который можно создать экземпляр типа: тот, в чьих метаданных или
+// метаданных зависимостей этот тип есть (dlsym ищет wm_new и в зависимостях).
+ModEntry* modOwningType(const MetaType& type);
 
 // Вызов без self/буфера (wm_init, wm_unload).
 int32_t callPlain(void* fn);

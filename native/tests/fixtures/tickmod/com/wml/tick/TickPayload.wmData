@@ -1,0 +1,7 @@
+pkg com.wml.tick
+
+/// Полезная нагрузка тика: ядро заполняет поля по именам из записи TICK.
+struct TickPayload {
+    pub dtMs: u32 = 0
+    pub tick: u32 = 0
+}

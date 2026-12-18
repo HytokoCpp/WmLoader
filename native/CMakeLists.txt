@@ -35,6 +35,8 @@ add_library(wmloader SHARED
   src/mod/deps.cpp
   src/ring/ring.cpp
   src/event/bus.cpp
+  src/fault/guard.cpp
+  src/world/snapshot.cpp
   src/host/api.cpp
   ${WML_BLAKE3_DIR}/blake3.c
   ${WML_BLAKE3_DIR}/blake3_dispatch.c
@@ -44,7 +46,7 @@ add_library(wmloader SHARED
 
 target_include_directories(wmloader
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
-  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${WML_BLAKE3_DIR}
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/generated/include ${WML_BLAKE3_DIR}
 )
 
 # Переносимый BLAKE3: SIMD-ветки выключены, NEON тоже (файлы не входят в сборку).
@@ -67,5 +69,6 @@ target_link_libraries(wmloader PRIVATE ${CMAKE_DL_LIBS})
 if(WML_BUILD_SMOKE)
   add_executable(wml_smoke tools/wml_smoke/main.cpp)
   target_link_libraries(wml_smoke PRIVATE wmloader ${CMAKE_DL_LIBS})
+  target_include_directories(wml_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_options(wml_smoke PRIVATE -Wall -Wextra)
 endif()

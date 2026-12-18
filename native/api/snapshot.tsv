@@ -1,0 +1,27 @@
+# Поля снимка мира: ключ → имя/тип. Единственный источник правды для ядра и Java.
+# Из него генерируются generated/include/wmloader/snapshot.gen.h и
+# generated/java/WmlSnapshot.java; хеш таблицы сверяется на старте (CTRL).
+# Формат: key <TAB> имя <TAB> тип (i64|f64) <TAB> описание
+1	tick	i64	счётчик тиков сервера/клиента
+2	game_time	i64	level.getGameTime()
+3	day_time	i64	время суток в тиках (0..23999)
+4	day_count	i64	номер игрового дня
+5	dimension	i64	номер измерения из профиля
+6	dedicated	i64	1 — dedicated-сервер
+7	paused	i64	1 — игра на паузе
+8	player_present	i64	1 — есть локальный игрок (иначе поля игрока нули)
+20	px	f64	позиция игрока X
+21	py	f64	позиция игрока Y
+22	pz	f64	позиция игрока Z
+23	yaw	f64	поворот игрока (рыскание)
+24	pitch	f64	наклон игрока
+25	health	f64	здоровье
+26	max_health	f64	максимальное здоровье
+27	food	i64	уровень сытости
+28	xp_level	i64	уровень опыта
+29	on_ground	i64	1 — игрок на земле
+30	selected_slot	i64	выбранный слот хотбара
+40	player_count	i64	игроков в мире
+41	entity_count	i64	сущностей в загруженных чанках
+42	rain_level	f64	уровень дождя (0..1)
+43	moon_phase	i64	фаза луны

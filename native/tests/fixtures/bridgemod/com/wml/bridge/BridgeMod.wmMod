@@ -1,0 +1,22 @@
+pkg com.wml.bridge
+
+use org.wmloader.api 1.0 -> Wm
+
+mod BridgeMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    requires org.wmloader.api 1.0
+
+    mount com.wml.bridge/BridgeWatch as guard
+
+    on load register
+    on unload unregister
+
+    fun register() -> void !io {
+        Wm.registerEvent(1300, "org.wmloader.api/GameEvent")
+        Wm.subscribe(1300, 3, guard.handle)
+        Wm.log(1, "bridgemod: подписка через мост")
+    }
+
+    fun unregister() -> void !io {
+        Wm.unsubscribe(1300, guard.handle)
+    }
+}

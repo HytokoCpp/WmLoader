@@ -1,0 +1,12 @@
+pkg com.wml.bridge
+
+use org.wmloader.api 1.0 -> GameEvent
+
+event BridgeWatch on GameEvent @prio(3) {
+    atomic var seen: u32 = 0
+
+    fun handle(e: GameEvent) -> void !io {
+        seen = seen + 1
+        e.value = seen as i64
+    }
+}

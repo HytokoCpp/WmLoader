@@ -12,7 +12,7 @@ namespace {
 constexpr std::uint32_t kMaxCount = 1u << 20;      // защита от мусорных счётчиков
 constexpr std::uint32_t kMaxString = 1u << 20;     // 1 МиБ на строку
 constexpr std::uint16_t kMinFormatVersion = 2;
-constexpr std::uint16_t kMaxFormatVersion = 3;
+constexpr std::uint16_t kMaxFormatVersion = 4;
 
 struct Reader {
     const std::uint8_t* data;
@@ -113,8 +113,9 @@ bool parseMeta(const std::uint8_t* data, std::size_t size, Meta& out, std::strin
     r.pos = 4;
     out.formatVersion = r.u16();
     if (out.formatVersion < kMinFormatVersion || out.formatVersion > kMaxFormatVersion) {
-        error = "неподдерживаемая версия формата .wmMeta: " + std::to_string(out.formatVersion) +
-                " (поддерживаются 2 и 3; мод собран другой версией компилятора — пересоберите)";
+        error = "формат .wmMeta " + std::to_string(out.formatVersion) +
+                ", поддерживаются 2, 3 и 4: мод собран другой версией компилятора — "
+                "пересоберите его WrkMine 1.1.1 или новее";
         return false;
     }
     out.compiler = r.u16();
@@ -122,8 +123,26 @@ bool parseMeta(const std::uint8_t* data, std::size_t size, Meta& out, std::strin
     out.target = r.str();
     out.library = r.str();
     if (out.formatVersion >= 3) out.modName = r.str();
+    // Неизвестный бит в `flags` — отказ: иначе новая схема компилятора будет
+    // молча проигнорирована и мы разъедемся с ним по контракту.
+    {
+        constexpr std::uint32_t kKnown = 0x3u | 0xFF00u;  // биты 0, 1 и 8..15
+        std::uint32_t unknown = out.flags & ~kKnown;
+        if (unknown != 0) {
+            int bit = 0;
+            while (bit < 32 && (unknown & (1u << bit)) == 0) ++bit;
+            error = "неизвестный бит " + std::to_string(bit) +
+                    " в flags (0x" + std::to_string(out.flags) +
+                    "): мета собрана компилятором новее, чем поддерживает загрузчик "
+                    "(схема загрузчика: биты 0, 1 и 8..15)";
+            return false;
+        }
+    }
     out.abiHash = r.hash();
     out.binaryHash = r.hash();
+    // Наличие native-хвоста задаётся битом 1 flags (или fmt=4 из промежуточной
+    // ветки компилятора).
+    const bool nativeFuncs = (out.flags & 2u) != 0 || out.formatVersion >= 4;
 
     std::uint32_t count = 0;
     if (!r.count(count)) { error = r.error; return false; }
@@ -210,6 +229,14 @@ bool parseMeta(const std::uint8_t* data, std::size_t size, Meta& out, std::strin
         func.effects = r.str();
         func.names = r.str();
         func.isResult = r.byte() != 0;
+        // Хвост native-полей в записи `funcs`: бит 1 `flags` (§11.2 WrkMine
+        // v1.1.1+). Промежуточная ветка компилятора писала их без бита при
+        // fmt=4 — такой файл тоже читаем.
+        if (nativeFuncs) {
+            func.kind = static_cast<std::int32_t>(r.u32());
+            func.cSymbol = r.str();
+            func.library = r.str();
+        }
         if (!r.error.empty()) { error = r.error; return false; }
         out.funcs.push_back(std::move(func));
     }

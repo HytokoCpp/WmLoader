@@ -1,0 +1,13 @@
+pkg com.wml.tick
+
+/// Счётчик тиков: состояние живёт в экземпляре события (ядро создаёт его по
+/// `instanceSize` и вызывает wm_new, поэтому инициализаторы работают).
+event TickCounter on TickPayload @prio(0) {
+    atomic var ticks: u32 = 0
+    atomic var spent: u32 = 0
+
+    fun handle(e: TickPayload) -> void {
+        ticks = ticks + 1
+        spent = spent + e.dtMs
+    }
+}

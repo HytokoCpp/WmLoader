@@ -1,0 +1,11 @@
+pkg com.wml.state
+
+/// Состояние обработчика: монтируется в мод и используется через поле события.
+class Helper {
+    var hits: i32 = 0
+
+    pub fun bump() -> i32 {
+        hits = hits + 1
+        return hits
+    }
+}

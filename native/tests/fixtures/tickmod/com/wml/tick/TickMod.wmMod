@@ -1,0 +1,12 @@
+pkg com.wml.tick
+
+mod TickMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    on load ready
+    on unload bye
+
+    fun ready() -> void {
+    }
+
+    fun bye() -> void {
+    }
+}

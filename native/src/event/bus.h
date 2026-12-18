@@ -36,6 +36,10 @@ int32_t dispatch(std::int32_t eventId, void* eventPtr, std::int32_t* outCancelle
 // Какой тип значения несёт событие с этим номером (имя типа из .wmMeta).
 int32_t registerEventType(std::int32_t eventId, const std::string& typeFqn);
 const std::string* eventTypeFqn(std::int32_t eventId);
+// Хук: ядро узнаёт, что обработчик мода упал (signal), чтобы выключить мод
+// и отправить FAULT в кольцо.
+void setFaultHook(void (*hook)(const void* owner, std::int32_t signal, std::int32_t eventId));
+
 std::size_t subscriberCount();
 void clearSubscribers();
 

@@ -1,0 +1,10 @@
+pkg com.wml.crashinit
+
+
+/// Падение прямо в `on load`: SIGSEGV внутри вызова мода. Ядро обязано поймать
+/// это сторожем, выключить мод и продолжить работу.
+class Init {
+    pub fun blowup() -> i32 {
+        return Panic.boom(1)
+    }
+}

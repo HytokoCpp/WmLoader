@@ -3,6 +3,10 @@
 
 #include "event/bus.h"
 
+#include <set>
+
+#include "fault/guard.h"
+
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -16,6 +20,7 @@ namespace {
 std::vector<Subscriber> gSubscribers;
 std::uint64_t gOrder = 0;
 const void* gCurrentOwner = nullptr;
+void (*gFaultHook)(const void*, std::int32_t, std::int32_t) = nullptr;
 }  // namespace
 
 int32_t subscribe(std::int32_t eventId, std::int32_t prio, void* fn, void* ctx) {
@@ -60,10 +65,23 @@ int32_t dispatch(std::int32_t eventId, void* eventPtr, std::int32_t* outCancelle
         if (subscriber.eventId == eventId) snapshot.push_back(subscriber);
     }
     int32_t handled = 0;
+    std::set<const void*> failedOwners;
     for (const Subscriber& subscriber : snapshot) {
         if (subscriber.fn == nullptr) continue;
+        if (subscriber.owner != nullptr && failedOwners.count(subscriber.owner) != 0) continue;
         auto target = reinterpret_cast<void (*)(void*, void*)>(subscriber.fn);
-        target(subscriber.ctx, eventPtr);
+        GuardFrame frame;
+        int32_t signal = WML_GUARD_ENTER(frame);
+        if (signal == 0) {
+            target(subscriber.ctx, eventPtr);
+        }
+        guardDone(frame);
+        if (signal != 0) {
+            // Обработчик упал: мод выключается, цепочка идёт дальше без него.
+            if (subscriber.owner != nullptr) failedOwners.insert(subscriber.owner);
+            if (gFaultHook != nullptr) gFaultHook(subscriber.owner, signal, eventId);
+            continue;
+        }
         ++handled;
         if (stopOnCancel && eventPtr != nullptr && cancelFieldOffset >= 0) {
             std::int32_t flag = 0;
@@ -104,6 +122,8 @@ void clearSubscribers() { gSubscribers.clear(); }
 void setCurrentOwner(const void* owner) { gCurrentOwner = owner; }
 
 void setSubscriptionOwner(const void* owner) { gCurrentOwner = owner; }
+
+void setFaultHook(void (*hook)(const void*, std::int32_t, std::int32_t)) { gFaultHook = hook; }
 
 void clearSubscribersOwnedBy(const void* owner) {
     for (auto it = gSubscribers.begin(); it != gSubscribers.end();) {

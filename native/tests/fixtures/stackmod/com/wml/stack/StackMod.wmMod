@@ -1,0 +1,19 @@
+pkg com.wml.stack
+
+/// Падение в `on load` переполнением стека: ядро обязано отбить его сторожем
+/// (SIGSEGV на сигнальном стеке) и оставить остальные моды живыми.
+mod StackMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    mount com.wml.stack/Deep as deep
+
+    on load dive
+    on unload bye
+
+    fun dive() -> void {
+        val value: u32 = deep.dive(0)
+        if value == 1 {
+        }
+    }
+
+    fun bye() -> void {
+    }
+}

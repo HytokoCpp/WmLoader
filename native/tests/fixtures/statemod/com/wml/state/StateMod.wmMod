@@ -1,0 +1,22 @@
+pkg com.wml.state
+
+use org.wmloader.api 1.0 -> GameEvent
+
+mod StateMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    requires org.wmloader.api 1.0
+
+    mount com.wml.state/Helper as helper
+
+    // v1.1.1: mount работает и для event — экземпляр обработчика берётся
+    // геттером wm$<pkg>$<Mod>$wm_mount$guard.
+    mount com.wml.state/Widget as guard
+
+    on load ready
+    on unload bye
+
+    fun ready() -> void {
+    }
+
+    fun bye() -> void {
+    }
+}

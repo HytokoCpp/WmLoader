@@ -132,6 +132,58 @@ instanceSize/fields`, `event.on` — с пакетом, `abi_hash` покрыв�
 `size/align/tag_offset/ok_offset/fail_offset` + признаки `is_pointer/is_tagged/is_aggregate`.
 `Fault` (встроенный) — 24 байта: `code` u32@0, `text` str@8.
 
+## Команды мод ↔ JVM
+
+Единственный источник правды — `api/commands.tsv` (`id, имя, argc, аргументы, ответ`).
+Из него генерируются `generated/include/wmloader/commands.gen.h` (C++) и
+`generated/java/WmlCommands.java`:
+
+```bash
+python3 tools/gen_commands.py            # перегенерировать
+python3 tools/gen_commands.py --check    # код 1, если generated/ устарел (для CI)
+```
+
+Хеш текста таблицы (`commands::kSourceDigest`) кладётся в `CTRL+0x0C` как
+`descHash`; Java сверяет его на старте (`wml_ring_layout`, индекс 12) и
+отказывается работать при расхождении. Текущие команды: `wml.echo(a,b)`,
+`wml.snapshot_get(key)`, `wml.snapshot_tick()`, `wml.mod_count()`,
+`wml.event_count()`, `wml.generation()`.
+
+Ответ приходит двумя путями сразу: слот таблицы ответов (`wml_take_result`) и
+запись `REPLY` в обратном кольце (`wml_poll`) — Java может пользоваться любым.
+
+## Снимок мира
+
+Мир модам отдаётся снимком: синхронных вызовов «нативно → Java» нет.
+
+```c
+wml_snapshot_begin();                 // начать кадр (пишем в неактивный слот)
+wml_snapshot_set_i64(key, value);     // ключи 0..1023
+wml_snapshot_set_f64(key, value);
+wml_snapshot_commit(tick);            // атомарная публикация, epoch++
+int64_t value; wml_query(key, &value); // чтение активного кадра
+```
+
+Запись — асинхронная (`wml_submit` + команда), чтение — из кеша снимка. Мод не
+может увидеть «половину» кадра: `commit` публикует слот одной операцией с
+release-семантикой, `wml_query`/`wml_query_f64` читают с acquire.
+
+### Поля первого кадра (`api/snapshot.tsv`)
+
+Единственный источник правды; из него генерируются
+`generated/include/wmloader/snapshot.gen.h` (`wml::snapshot::kTick` и т. д.) и
+`generated/java/WmlSnapshot.java`. Хеш таблицы — `wml_snapshot_schema()`, он же
+лежит в `CTRL+0x48`; Java сверяет его со своей константой `SOURCE_DIGEST`.
+
+| тип | ключи |
+|---|---|
+| i64 | 1 `tick`, 2 `game_time`, 3 `day_time`, 4 `day_count`, 5 `dimension`, 6 `dedicated`, 7 `paused`, 8 `player_present`, 27 `food`, 28 `xp_level`, 29 `on_ground`, 30 `selected_slot`, 40 `player_count`, 41 `entity_count`, 43 `moon_phase` |
+| f64 | 20 `px`, 21 `py`, 22 `pz`, 23 `yaw`, 24 `pitch`, 25 `health`, 26 `max_health`, 42 `rain_level` |
+
+Правила: `player_present = 0` (dedicated-сервер, нет локального игрока) — поля
+игрока нули, мод обязан это учитывать; кадр публикуется раз в тик, `tick`
+кадра — из записи `WML_KIND_TICK`.
+
 ## События
 
 Контракт 1.0 — регистрация из ядра по `.wmMeta`:
@@ -176,6 +228,50 @@ wml_bind_event2(event_id, "org.wmloader.api/GameEvent", "guard")
 `library_loaded`, `abi_hash`, `actual_abi_hash`, `reason`). Конфликт версий
 (один пакет, разные `abi_hash`) пишется в журнал как ошибка.
 
+## Производительность `wml_call`
+
+Разбор вызова кешируется: моно-кеш на один символ (thread_local) → общий кеш по
+`symbol|signature` → разбор. Замер на реальном моде (`wm$…$wide`, 200 000
+вызовов): **0.40 мкс/вызов** (было 1.2 мкс до кеша). Слоты вызова — на стеке,
+план не копируется, ссылочные поля экземпляра дозаполняются только при создании.
+
+## Тик
+
+`wml_set_tick_event(event_id)` назначает событие, которому раздаются записи
+`WML_KIND_TICK {u64 tick; u64 nanos}`: ядро создаёт экземпляр payload-типа,
+заполняет поля **по именам** (`tick`, `dtMs` — из разницы `nanos`,
+`nanos`), обходит обработчики по `prio` и отправляет `EVENT_RESULT` на каждый
+тик. `event_id = 0` отключает раздачу. Из примера `examples/tick-logic`: 13
+тиков → 13 вызовов обработчика, окно 1000 мс закрылось один раз.
+
+## Изоляция падений
+
+`src/fault/guard.{h,cpp}`: `SIGSEGV/SIGBUS/SIGFPE/SIGILL/SIGTRAP/SIGABRT`
+перехватываются и превращаются в `siglongjmp` назад в точку вызова. Оборачиваются
+`wm_init`, `wm_unload`, конструкторы экземпляров (`wm_new`), обработчики событий
+и `wml_call`. При падении:
+
+1. мод помечается выключенным (`status = failed`, `disabled = true`),
+2. снимаются его подписки,
+3. в обратное кольцо уходит `FAULT {i32 code; str modId; str message}`
+   (коды: 1 signal, 3 init, 4 unload, 5 handler, 6 call),
+4. остальные моды продолжают работать, вызовы в упавший мод не повторяются.
+
+**Ограничение (для документации):** из мода сейчас нельзя получить
+переполнение стека. Рекурсию вида `return f(n + 1) + x` оптимизатор сворачивает в
+цикл (в `.opt.ll` — `tail call` внутри цикла), поэтому мод «висит», а не падает.
+Сам механизм сторожа переполнение ловит — это проверено нативной рекурсией
+(`wml_smoke stackguard`: `noinline, optnone` → `SIGSEGV`, процесс жив). Приёмка
+изоляции закрыта на SIGSEGV и SIGABRT внутри `wm_init`, обработчика и `wml_call`;
+когда WrkMine перестанет сворачивать рекурсию, режим «стек-оверфлоу из мода»
+включится без правок ядра.
+
+Важно: `sigsetjmp` раскрывается **в кадре вызывающего** (макрос
+`WML_GUARD_ENTER`), иначе сохранённый контекст оказывается в мёртвом кадре и
+восстановление разрушает стек; для переполнения стека ставится отдельный
+сигнальный стек (`sigaltstack`). Проверка: `wml_smoke guard` — мод падает в
+`on load` и в обработчике, второй мод отвечает, процесс жив, оба FAULT в кольце.
+
 ## Перезагрузка и generation
 
 `wml_reload_mod("id")` — `wm_unload` → снятие подписок этого мода → `dlclose` →
@@ -187,7 +283,10 @@ wml_bind_event2(event_id, "org.wmloader.api/GameEvent", "guard")
 
 ## Порядок проверок при загрузке (контракт WrkMine 1.1.0)
 
-`fmt` (2 или 3) → целостность (усечение, лишние байты, `trailer == abi_hash`) →
+`fmt` (2, 3 или 4) → **неизвестные биты `flags`** (допустимы 0 — агрегаты
+указателем, 1 — native-хвост в `funcs`, 8..15 — id алгоритма хеша; любой другой
+бит → отказ «неизвестный бит N в flags…, схема загрузчика: биты 0, 1 и 8..15») →
+целостность (усечение, лишние байты, `trailer == abi_hash`) →
 платформа → бит 0 `flags` = «агрегаты указателем» (для WMTA/3 обязателен, иначе
 отказ «мод собран со старым контрактом вызова») → зависимости (`abi_hash`,
 символы, `binary_hash`) → `binary_hash` самого мода → `dlopen`.
@@ -235,6 +334,10 @@ wml_smoke deps <mods_dir>                   # резолв зависимост�
 wml_smoke deps-neg <mods_dir>               # битая зависимость → отказ
 wml_smoke events <mods_dir>                 # подписка → событие → EVENT_RESULT
 wml_smoke reload <mods_dir>                 # частичная перезагрузка + generation
+wml_smoke tick <mods_dir>                   # TICK из кольца → обработчик мода
+wml_smoke guard <mods_dir>                  # изоляция падений (2 падающих мода)
+wml_smoke commands [<mods_dir>]             # descHash, снимок, ответы по слоту и кольцу
+wml_smoke snapshot                          # полный кадр снимка: 23 поля и чтение
 ```
 
 Тестовые моды и наполнение store: `tests/fixtures/rebuild.sh` (нужен путь к

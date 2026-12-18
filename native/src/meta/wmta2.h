@@ -44,6 +44,13 @@ struct MetaFunc {
     std::string effects;
     std::string names;
     bool isResult = false;
+    // WMTA/4: 0 — функция WrkMine, 1 — обёртка над C-символом; тогда symbol —
+    // каноническое имя в мете, а звать надо `cSymbol` из библиотеки `library`.
+    std::int32_t kind = 0;
+    std::string cSymbol;
+    std::string library;
+
+    bool isNative() const { return kind == 1; }
 };
 
 struct MetaEvent {

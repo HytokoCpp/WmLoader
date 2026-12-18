@@ -241,6 +241,16 @@ int32_t resolveDependencies(const std::vector<std::string>& packagesInSet) {
             reg.deps.push_back(std::move(entry));
             continue;
         }
+        {
+            std::size_t nativeFuncs = 0;
+            for (const MetaFunc& func : entry.meta.funcs) {
+                if (func.isNative()) ++nativeFuncs;
+            }
+            if (nativeFuncs != 0) {
+                log(LogLevel::Debug, "зависимость " + entry.package + ": native-записей " +
+                                         std::to_string(nativeFuncs) + " (маркер flags бит 1)");
+            }
+        }
         entry.resolvedVersion = entry.meta.packageVersion;
         entry.actualAbi = entry.meta.abiHash;
 

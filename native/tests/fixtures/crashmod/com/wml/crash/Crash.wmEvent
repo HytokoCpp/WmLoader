@@ -1,0 +1,11 @@
+pkg com.wml.crash
+
+use org.wmloader.api 1.0 -> GameEvent
+
+/// Обработчик, который падает (SIGSEGV) — проверяет изоляцию на пути
+/// диспетчеризации событий.
+event Crash on GameEvent @prio(20) {
+    fun handle(e: GameEvent) -> void !io {
+        e.value = Panic.boom(1) as i64
+    }
+}

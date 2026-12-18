@@ -1,0 +1,7 @@
+pkg com.wml.crashinit
+
+/// Источник падения для теста изоляции: `boom(1)` даёт SIGSEGV внутри вызова
+/// мода, `boom(2)` — abort(). Путь к библиотеке подставляет rebuild.sh.
+native Panic from "/tmp/wmlo3-b3/libwmloader.dylib" 1.0 @abi(c) {
+    pub fun boom(kind: i32) -> i32 @native("wml_test_crash") !io
+}

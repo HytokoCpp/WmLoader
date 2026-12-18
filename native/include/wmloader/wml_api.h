@@ -200,6 +200,16 @@ int32_t wml_submit(int32_t desc_id, int64_t a, int64_t b, int64_t *out_seq);
 // Забрать результат команды. WML_ERR_STATE — ответа ещё нет.
 int32_t wml_take_result(int64_t seq, int32_t *out_status, int64_t *out_value);
 
+// Контракт команд:
+//   мод/ядро: wml_submit(desc, a, b) → запись WML_KIND_CALL в обратном кольце (N2J);
+//   Java:     читает её через wml_poll, исполняет и зовёт wml_complete(seq, …);
+//   мод:      wml_take_result(seq, …) забирает результат из слота.
+// Писать команду в J2N нельзя: producer того кольца — Java, а кольцо SPSC.
+// wml_execute — прямой путь без кольца (тесты и локальные команды ядра).
+int32_t wml_complete(int64_t seq, int32_t status, int64_t value);
+int32_t wml_execute(int32_t desc_id, int64_t a, int64_t b, int32_t *out_status,
+                    int64_t *out_value);
+
 // ── моды ─────────────────────────────────────────────────────────────────
 // Сканирует mods_dir, при WML_LOAD_BUILD собирает исходники, проверяет
 // .wmMeta/binary_hash, грузит в топологическом порядке (dlopen RTLD_NOW|RTLD_LOCAL)
@@ -268,6 +278,33 @@ int32_t wml_bind_event(int32_t event_id, const char* event_fqn);
 // wm$<pkg>$<Mod>$wm_mount$<alias>). Это сохраняет состояние, настроенное модом
 // в `on load`. self_alias == NULL — обычный путь через wm_new.
 int32_t wml_bind_event2(int32_t event_id, const char* event_fqn, const char* self_alias);
+
+// ЕДИНСТВЕННЫЙ путь доставки тика — записи WML_KIND_TICK, которые раздаёт
+// wml_pump. Прямой wml_dispatch для tick-события вызывать НЕ нужно: иначе
+// обработчик получит каждый тик дважды (Java не публикует тик через dispatch).
+//
+// Записи WML_KIND_TICK раздаются обработчикам события с этим номером:
+// ядро создаёт экземпляр его payload-типа и заполняет поля по именам
+// (`tick`, `dtMs`, `nanos`, остальные — нули). 0 — тик никому не раздаётся.
+int32_t wml_set_tick_event(int32_t event_id);
+
+// ── снимок мира ──────────────────────────────────────────────────────────
+// Java обновляет снимок в тике: begin → set_* → commit (публикация атомарна,
+// «рваных» значений мод не увидит). Мод читает через wml_query или командой
+// wml.snapshot_get. Ключи 0..1023 (см. src/world/snapshot.h).
+int32_t wml_snapshot_begin(void);
+int32_t wml_snapshot_set_i64(uint32_t key, int64_t value);
+int32_t wml_snapshot_set_f64(uint32_t key, double value);
+int32_t wml_snapshot_commit(int64_t tick);
+int64_t wml_snapshot_tick(void);
+int64_t wml_snapshot_epoch(void);
+// Чтение из активного снимка: WML_ERR_STATE, если снимок ещё не публиковался.
+int32_t wml_query(int32_t key, int64_t* out_value);
+// Версия схемы снимка (хеш таблицы api/snapshot.tsv): Java сверяет со своей
+// сгенерированной константой SOURCE_DIGEST, чтобы поля не разъехались.
+uint32_t wml_snapshot_schema(void);
+// Вещественные поля кадра (тип f64 в api/snapshot.tsv).
+int32_t wml_query_f64(int32_t key, double* out_value);
 
 // Диспетчеризация события по реестру (по убыванию prio, затем порядок
 // регистрации). out_cancelled — 1, если цепочка прервана.

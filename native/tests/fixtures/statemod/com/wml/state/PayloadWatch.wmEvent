@@ -1,0 +1,14 @@
+pkg com.wml.state
+
+/// Обработчик payload-класса: `e.helper` — ссылочное поле payload'а. Если ядро
+/// не инициализировало его, обработчик вышел бы по null (или упал на
+/// разыменовании) — тест проверяет, что поле живое и вызов прошёл.
+event PayloadWatch on StateEvent @prio(0) {
+    fun handle(e: StateEvent) -> void !io {
+        val helper: Helper? = e.helper
+        if helper == null {
+            return
+        }
+        e.value = helper.bump() as i64
+    }
+}

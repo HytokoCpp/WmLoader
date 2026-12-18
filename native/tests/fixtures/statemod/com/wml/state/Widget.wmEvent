@@ -1,0 +1,14 @@
+pkg com.wml.state
+
+use org.wmloader.api 1.0 -> GameEvent
+
+/// Событие с состоянием: `state` — ссылка на смонтированный Helper. Если ядро
+/// создало экземпляр события само (bind), поле обязано быть инициализировано,
+/// иначе обработчик разыменует null и упадёт.
+event Widget on GameEvent @prio(5) {
+    val state: Helper
+
+    fun handle(e: GameEvent) -> void !io {
+        e.value = state.bump() as i64
+    }
+}

@@ -1,0 +1,17 @@
+pkg com.wml.crashinit
+
+mod CrashInit 1.0.0 @game(wmloader, 26.3) @side(both) {
+    mount com.wml.crashinit/Init as init
+
+    on load blowup
+    on unload bye
+
+    fun blowup() -> void {
+        val value: i32 = init.blowup()
+        if value == 1 {
+        }
+    }
+
+    fun bye() -> void {
+    }
+}
