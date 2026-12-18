@@ -57,7 +57,8 @@ add_executable(wmprofile
   tools/wmprofile/sha1.cpp
   tools/wmprofile/minecraft.cpp
   tools/wmprofile/profile.cpp
-  tools/wmprofile/check.cpp)
+  tools/wmprofile/check.cpp
+  tools/wmprofile/install.cpp)
 target_include_directories(wmprofile PRIVATE tools/wmprofile)
 target_compile_options(wmprofile PRIVATE -Wall -Wextra -Wno-unused-parameter)
 install(TARGETS wmprofile RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
