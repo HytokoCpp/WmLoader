@@ -311,6 +311,23 @@ int cmdReload(const char* modsDir) {
         std::printf("  (символ retmod в этом наборе отсутствует: %s)\n", wml_last_error());
     }
 
+    // Одиночная выгрузка: символ выгруженного мода перестаёт резолвиться.
+    {
+        std::int64_t before = 0;
+        rc = wml_call("wm$com.wml.m2$Ret$wide", "() -> u64", nullptr, 0, &before, nullptr, 0);
+        check(rc == WML_OK, "символ мода доступен до выгрузки");
+        rc = wml_unload_mod("ret");
+        std::printf("wml_unload_mod(ret) rc=%d\n", rc);
+        check(rc == WML_OK, "одиночная выгрузка мода прошла");
+        std::int64_t after = 0;
+        rc = wml_call("wm$com.wml.m2$Ret$wide", "() -> u64", nullptr, 0, &after, nullptr, 0);
+        check(rc != WML_OK, "после выгрузки символ мода не резолвится");
+        // Мод с зависимыми выгружать нельзя.
+        rc = wml_unload_mod("dep");
+        std::printf("wml_unload_mod(dep) rc=%d (%s)\n", rc, wml_last_error());
+        check(rc == WML_ERR_DEPENDENCY, "выгрузка мода с зависимыми отклонена");
+    }
+
     // Мод, от которого зависят другие, по одному не перезагружаем.
     for (std::int32_t i = 0; i < count; ++i) {
         wml_mod_info info{};
@@ -643,6 +660,39 @@ int cmdBridge(const char* modsDir) {
     return failures == 0 ? 0 : 1;
 }
 
+int cmdMulti(const char* modsDir) {
+    // Три поля одного типа в событии: у каждого должен быть свой экземпляр.
+    int32_t rc = wml_ring_create(0, nullptr, nullptr);
+    if (rc != WML_OK) return reportError("wml_ring_create", rc);
+    rc = wml_load_all(modsDir, nullptr, WML_LOAD_BUILD | WML_LOAD_VERIFY);
+    check(rc == WML_OK, "multiField-мод загружен");
+    if (rc != WML_OK) {
+        wml_shutdown();
+        return 1;
+    }
+    rc = wml_bind_event(1400, "org.wmloader.api/GameEvent");
+    check(rc == WML_OK, "событие с тремя полями одного типа привязано");
+    struct Bytes {
+        std::int32_t kind;
+        std::int32_t pad;
+        std::int64_t value;
+        std::int32_t cancelled;
+        std::int32_t pad2;
+    };
+    Bytes payload{1, 0, 0, 0, 0};
+    std::int32_t cancelled = 0;
+    for (int round = 0; round < 3; ++round) {
+        payload.value = 0;
+        rc = wml_dispatch(1400, &payload, &cancelled);
+        std::printf("раунд %d: value=%lld (1 = все три поля свои)\n", round,
+                    static_cast<long long>(payload.value));
+        check(rc == WML_OK && payload.value == 1,
+              "три поля одного типа не делят экземпляр");
+    }
+    wml_shutdown();
+    return failures == 0 ? 0 : 1;
+}
+
 int cmdState(const char* modsDir) {
     // Событие с состоянием: ядро создаёт экземпляр события и само инициализирует
     // ссылочные поля (mount для event недоступен до патча компилятора), поэтому
@@ -734,6 +784,34 @@ int cmdTick(const char* modsDir) {
     check(rc == WML_OK, "тик привязан к событию 1004");
     rc = wml_set_tick_event(1004);
     check(rc == WML_OK, "tick-событие назначено");
+
+    // Тик, назначенный без зарегистрированного типа: тишина запрещена — ждём
+    // EVENT_RESULT с ошибкой.
+    rc = wml_set_tick_event(1700);
+    {
+        std::uint8_t payload[16] = {0};
+        std::int64_t seq = 0;
+        rc = wml_publish(WML_KIND_TICK, payload, sizeof payload, &seq);
+        std::int64_t pumpedTick = 0;
+        rc = wml_pump(0, &pumpedTick);
+        std::int32_t kind = 0;
+        std::int32_t len = 0;
+        std::int64_t outSeq = 0;
+        std::uint8_t buffer[64] = {0};
+        std::int32_t status = 0;
+        bool seenError = false;
+        while (wml_poll(&kind, buffer, sizeof buffer, &len, &outSeq) == WML_OK) {
+            if (kind != WML_KIND_EVENT_RESULT) continue;
+            std::int32_t eventId = 0;
+            std::memcpy(&eventId, buffer, 4);
+            std::memcpy(&status, buffer + 12, 4);
+            if (eventId == 1700) seenError = true;
+        }
+        std::printf("тик без типа: status=%d (ошибка видна Java-стороне)\n", status);
+        check(seenError && status == WML_ERR_UNKNOWN_DESC,
+              "тик без зарегистрированного типа даёт EVENT_RESULT с ошибкой");
+    }
+    wml_set_tick_event(1004);
 
     const int ticks = 5;
     for (int i = 1; i <= ticks; ++i) {
@@ -915,6 +993,18 @@ int cmdGuard(const char* modsDir) {
     }
     check(failed >= 1, "падающий на инициализации мод помечен как failed");
     check(alive >= 1, "остальные моды живы");
+
+    // Настоящее переполнение стека в wm_init (WrkMine 1.1.3: рекурсия больше не
+    // сворачивается в цикл) — отдельная проверка с явной причиной.
+    bool stackCaught = false;
+    for (std::int32_t i = 0; i < wml_mod_count(); ++i) {
+        wml_mod_info info{};
+        if (wml_mod_get(i, &info) != WML_OK) continue;
+        if (std::strcmp(info.package, "com.wml.stack") != 0) continue;
+        std::printf("  переполнение стека: status=%d, причина: %s\n", info.status, info.reason);
+        stackCaught = info.status == 2 && std::strstr(info.reason, "SIGSEGV") != nullptr;
+    }
+    check(stackCaught, "переполнение стека в wm_init поймано (мод выключен, процесс жив)");
 
     // Живой мод отвечает после падения соседа.
     std::int64_t wide = 0;
@@ -1352,6 +1442,7 @@ int main(int argc, char** argv) {
     if (command == "snapshot" && argc >= 2) return cmdSnapshot(argc >= 3 ? argv[2] : "");
     if (command == "commands" && argc >= 2) return cmdCommands(argc >= 3 ? argv[2] : "");
     if (command == "bridge" && argc >= 3) return cmdBridge(argv[2]);
+    if (command == "multi" && argc >= 3) return cmdMulti(argv[2]);
     if (command == "state" && argc >= 3) return cmdState(argv[2]);
     if (command == "tick" && argc >= 3) return cmdTick(argv[2]);
     if (command == "stackguard") return cmdStackGuard();

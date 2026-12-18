@@ -63,36 +63,67 @@ public final class TestSupport {
     }
 
     /**
-     * Эталонный jar игры. Порядок: системное свойство, переменная окружения, известные пути на машине.
-     * Тест обязан проверять профиль на настоящем jar, а не на подделке.
+     * Эталонный jar игры. По умолчанию — только официальный клиент:
+     * {@code -Dwm.game.jar} → {@code runtime/26.3/} (установка проекта) → {@code WM_GAME_JAR}.
+     * Модифицированные сборки принимаются лишь по явному {@code -Dwmlo.modified=true}.
      */
-    public static Path referenceJar() {
+    public static Path referenceJarOrNull() {
         List<String> candidates = new ArrayList<>();
-        String property = System.getProperty("wm.jar");
-        if (property != null) {
-            candidates.add(property);
+        for (String property : new String[] {"wm.game.jar", "wm.jar"}) {
+            String value = System.getProperty(property);
+            if (value != null && !value.isBlank()) {
+                candidates.add(value);
+            }
         }
-        String env = System.getenv("WM_REFERENCE_JAR");
-        if (env != null) {
+        Path runtime = repoRoot().getParent().resolve("runtime").resolve("26.3");
+        if (Files.isDirectory(runtime)) {
+            try (var files = Files.list(runtime)) {
+                files.filter(path -> path.toString().endsWith(".jar"))
+                        .forEach(path -> candidates.add(path.toString()));
+            } catch (IOException ignored) {
+                // каталог есть, но прочитать не удалось — просто пропускаем
+            }
+        }
+        String env = System.getenv("WM_GAME_JAR");
+        if (env != null && !env.isBlank()) {
             candidates.add(env);
         }
         String home = System.getProperty("user.home");
-        candidates.add(home + "/Library/Application Support/minecraft/versions/26.3-mcp/26.3-mcp.jar");
-        candidates.add("/tmp/client263.jar");
-
+        if (Boolean.getBoolean("wmlo.modified")) {
+            candidates.add(home + "/Library/Application Support/minecraft/versions/26.3-mcp/26.3-mcp.jar");
+            candidates.add("/tmp/client263.jar");
+        }
         for (String candidate : candidates) {
             Path path = Path.of(candidate);
             if (Files.isRegularFile(path)) {
                 return path;
             }
         }
-        throw new IllegalStateException(
-                "не найден эталонный client.jar: задайте -Dwm.jar=<path> (проверено: " + candidates + ")");
+        return null;
     }
 
-    public static void requireJar() throws IOException {
-        if (!Files.isRegularFile(referenceJar())) {
-            throw new IOException("эталонный jar недоступен");
+    /** Пропуск с внятной причиной: тест не падает, когда официальной установки нет. */
+    public static void requireGame(String testName) {
+        if (referenceJarOrNull() != null) {
+            return;
         }
+        System.out.println("SKIP " + testName + ": нет официального jar Minecraft 26.3."
+                + " Соберите установку: bash tools/fetch-vanilla.sh (или -Dwm.game.jar=<path>)."
+                + " Модифицированные сборки — только по -Dwmlo.modified=true");
+        System.exit(0);
     }
+
+    public static Path referenceJar() {
+        Path found = referenceJarOrNull();
+        if (found == null) {
+            // тест не должен падать из-за отсутствия игры: это пропуск, а не провал
+            System.out.println("SKIP: нет официального jar Minecraft 26.3."
+                    + " Соберите установку: bash tools/fetch-vanilla.sh (или -Dwm.game.jar=<path>)."
+                    + " Модифицированные сборки — только по -Dwmlo.modified=true");
+            System.exit(0);
+        }
+        return found;
+    }
+
+
 }

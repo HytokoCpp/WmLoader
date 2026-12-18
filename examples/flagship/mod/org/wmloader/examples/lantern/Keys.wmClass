@@ -1,0 +1,13 @@
+pkg org.wmloader.examples.lantern
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Ключи снимка мира (`api/snapshot.tsv` / `WmlSnapshot.java`).
+class Keys {
+    val playerPresent: i32 = 8
+    val dayTime: i32 = 3
+    val px: i32 = 20
+    val py: i32 = 21
+    val pz: i32 = 22
+}

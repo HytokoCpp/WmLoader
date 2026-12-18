@@ -222,6 +222,10 @@ int32_t wml_mod_count(void);
 int32_t wml_mod_get(int32_t index, wml_mod_info *out);
 // Вызывает wm_unload для загруженных модов в обратном порядке и dlclose.
 int32_t wml_unload_all(void);
+// Выгрузить один мод. Если вызов пришёл ИЗ КОДА МОДА (внутри обработчика или
+// wm_init), выгрузка откладывается до конца текущего wml_pump: dlclose
+// исполняемой библиотеки уронил бы процесс. Из обычного кода выполняется сразу.
+int32_t wml_unload_mod(const char* mod_id);
 
 // Вызов экспорта мода по разобранной сигнатуре.
 //  symbol    — "wm$<pkg>$<Type>$<member>" (self добавляется ядром)

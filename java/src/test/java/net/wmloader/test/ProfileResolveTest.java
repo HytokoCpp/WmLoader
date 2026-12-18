@@ -100,6 +100,7 @@ public final class ProfileResolveTest {
     }
 
     public static void main(String[] args) throws Exception {
+        TestSupport.requireGame("ProfileResolveTest");
         Path jar = TestSupport.referenceJar();
         Path profileFile = TestSupport.profileFile();
         System.out.println("jar: " + jar);

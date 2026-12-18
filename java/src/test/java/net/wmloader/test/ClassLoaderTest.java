@@ -11,6 +11,7 @@ import net.wmloader.bootstrap.TransformClassLoader;
 public final class ClassLoaderTest {
 
     public static void main(String[] args) throws Exception {
+        TestSupport.requireGame("ClassLoaderTest");
         Path jar = TestSupport.referenceJar();
         Set<String> owned = TransformClassLoader.ownedPackages(jar);
 

@@ -32,6 +32,12 @@ using Descriptor = wml::commands::Descriptor;
 std::int32_t gTickEventId = 0;
 std::uint64_t gLastTickNanos = 0;
 
+// Очередь отложенных выгрузок: id модов, запрошенных из кода мода.
+std::vector<std::string>& pendingUnloads() {
+    static std::vector<std::string> queue;
+    return queue;
+}
+
 std::uint32_t descriptorHash() {
     // Хеш берётся от текста commands.tsv (через сгенерированный digest), поэтому
     // любая правка таблицы меняет descHash и рассинхрон с Java виден на старте.
@@ -220,7 +226,26 @@ int32_t processOneRecord(std::uint32_t kind, const std::uint8_t* payload, std::u
             if (gTickEventId == 0) return WML_OK;
             const std::string* typeFqn = wml::eventTypeFqn(gTickEventId);
             const wml::MetaType* type = typeFqn == nullptr ? nullptr : wml::findTypeAnywhere(*typeFqn);
-            if (type == nullptr) return WML_OK;
+            if (type == nullptr) {
+                // Тик назначен, но тип события не объявлен: молчать нельзя — иначе
+                // мод «не видит игру» без единого сообщения.
+                static std::int32_t warnedFor = -1;
+                if (warnedFor != gTickEventId) {
+                    warnedFor = gTickEventId;
+                    wml::log(wml::LogLevel::Warn,
+                             "тик назначен событию " + std::to_string(gTickEventId) +
+                                 ", но тип его значения не зарегистрирован "
+                                 "(wml_bind_event) — тики обработчикам не идут");
+                }
+                std::uint8_t result[16];
+                wml::PayloadWriter writer{result, sizeof result, 0, false};
+                writer.u32(static_cast<std::uint32_t>(gTickEventId));
+                writer.u32(0);
+                writer.i32(0);
+                writer.i32(WML_ERR_UNKNOWN_DESC);
+                wml::Ring::instance().emit(WML_KIND_EVENT_RESULT, result, writer.used, nullptr);
+                return WML_OK;
+            }
             std::uint64_t size = type->instanceSize != 0 ? type->instanceSize : type->size;
             if (size == 0) size = 16;
             std::vector<std::uint8_t> instance(static_cast<std::size_t>(size), 0);
@@ -445,6 +470,13 @@ int32_t wml_pump(int64_t budget_us, int64_t* out_records) {
             if (elapsedUs >= budget_us) break;
         }
     }
+    // Отложенные выгрузки (запрошенные из кода мода) исполняем на границе пампа,
+    // когда стек мода уже не активен.
+    if (!pendingUnloads().empty()) {
+        std::vector<std::string> queued;
+        queued.swap(pendingUnloads());
+        for (const std::string& id : queued) wml::unloadMod(id);
+    }
     if (out_records != nullptr) out_records[0] = processed;
     return WML_OK;
 }
@@ -566,6 +598,18 @@ int32_t wml_mod_get(int32_t index, wml_mod_info* out) {
     std::snprintf(out->binary_hash, sizeof out->binary_hash, "%s", binary.c_str());
     std::snprintf(out->reason, sizeof out->reason, "%s", mod.reason.c_str());
     return WML_OK;
+}
+
+int32_t wml_unload_mod(const char* mod_id) {
+    if (mod_id == nullptr) return WML_ERR_INVALID;
+    std::string id = mod_id;
+    // guardActive() истинно, когда мы внутри кода мода — тогда только очередь.
+    if (wml::faultsActive()) {
+        pendingUnloads().push_back(id);
+        wml::log(wml::LogLevel::Info, "выгрузка мода " + id + " отложена до конца пампа");
+        return WML_OK;
+    }
+    return wml::unloadMod(id);
 }
 
 int32_t wml_unload_all(void) {

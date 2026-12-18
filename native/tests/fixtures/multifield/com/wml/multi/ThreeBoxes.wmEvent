@@ -1,0 +1,24 @@
+pkg com.wml.multi
+
+use org.wmloader.api 1.0 -> GameEvent
+
+event ThreeBoxes on GameEvent @prio(1) {
+    val a: F64Box
+    val b: F64Box
+    val c: F64Box
+
+    fun handle(e: GameEvent) -> void !io {
+        a.put(1.5)
+        b.put(2.5)
+        c.put(3.5)
+        if a.get() == 1.5 {
+            if b.get() == 2.5 {
+                if c.get() == 3.5 {
+                    e.value = 1
+                    return
+                }
+            }
+        }
+        e.value = 0
+    }
+}

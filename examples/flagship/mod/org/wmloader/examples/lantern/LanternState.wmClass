@@ -1,0 +1,96 @@
+pkg org.wmloader.examples.lantern
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Состояние фонаря — одно на мод.
+///
+/// Класс помечен `@fn`: у него нет экземпляра, поэтому его `var` — переменные
+/// пакета. Это единственный способ держать общее состояние двух обработчиков
+/// (использования пыли и тика): экземпляры событий у них разные. Методы, которые
+/// трогают состояние, объявлены `!mut`.
+class LanternState @fn {
+    var burningTicks: u32 = 0
+    var cooldownTicks: u32 = 0
+    var lights: u32 = 0
+    var refusals: u32 = 0
+    var frameChecks: u32 = 0
+    var lastFrame: i64 = 0
+
+    /// Сколько тиком горит фонарь (20 с) и сколько длится кулдаун (60 с).
+    fun burnTicks() -> u32 !mut {
+        return 400u32
+    }
+
+    fun cooldownTotal() -> u32 !mut {
+        return 1200u32
+    }
+
+    /// Ночь? Снимок мира отдаёт время суток в тиках 0..23999.
+    fun isNight(dayTime: i64) -> bool !mut {
+        return dayTime >= 13000i64 && dayTime < 23000i64
+    }
+
+    fun canLight() -> bool !mut {
+        return cooldownTicks == 0u32 && burningTicks == 0u32
+    }
+
+    fun light() -> u32 !mut {
+        burningTicks = burnTicks()
+        cooldownTicks = cooldownTotal()
+        lights = lights + 1
+        return burningTicks
+    }
+
+    fun refuse() -> u32 !mut {
+        refusals = refusals + 1
+        return refusals
+    }
+
+    /// Отсчитать тик: горение и кулдаун идут одновременно.
+    fun tick() -> u32 !mut {
+        if cooldownTicks > 0u32 {
+            cooldownTicks = cooldownTicks - 1u32
+        }
+        if burningTicks > 0u32 {
+            burningTicks = burningTicks - 1u32
+        }
+        return burningTicks
+    }
+
+    fun burning() -> u32 !mut {
+        return burningTicks
+    }
+
+    fun cooldownLeft() -> u32 !mut {
+        return cooldownTicks
+    }
+
+    fun lightsCount() -> u32 !mut {
+        return lights
+    }
+
+    fun refusalsCount() -> u32 !mut {
+        return refusals
+    }
+
+    /// Пора спросить игру про кадр: горим и прошло 20 тиков с последней проверки.
+    fun frameDue() -> bool !mut {
+        return burningTicks > 0u32 && burningTicks % 20u32 == 0u32
+    }
+
+    /// Кадр от игры вырос? Мёртвый кадр значит, что игра встала — фонарь гасим.
+    fun frameArrived(frame: i64) -> bool !mut {
+        frameChecks = frameChecks + 1
+        if frame <= lastFrame {
+            burningTicks = 0u32
+            return false
+        }
+        lastFrame = frame
+        return true
+    }
+
+    fun checks() -> u32 !mut {
+        return frameChecks
+    }
+}

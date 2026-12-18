@@ -1,0 +1,10 @@
+pkg org.wmloader.examples.watchman
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Нагрузка события соседа.
+struct WatchmanPayload {
+    pub dtMs: u32 = 0
+    pub tick: u32 = 0
+}

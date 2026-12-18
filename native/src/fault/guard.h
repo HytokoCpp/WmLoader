@@ -57,6 +57,9 @@ void guardDone(GuardFrame& frame);
 #define WML_GUARD_ENTER(frame) \
     (::wml::guardPrepare(frame), sigsetjmp(*static_cast<sigjmp_buf*>((frame).buffer), 1))
 
+// Истина, если текущий поток сейчас внутри кода мода (сторож активен).
+bool faultsActive();
+
 // Имя сигнала для журнала.
 const char* signalName(int32_t signal);
 

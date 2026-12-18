@@ -436,6 +436,29 @@ void* mountInstance(ModEntry& mod, const std::string& alias) {
 // Ссылочные поля (class/event) экземпляра, которые остались нулевыми, создаём
 // сами: без mount (компилятор 1.1.0 не монтирует event-типы) поле `val state: T`
 // осталось бы null, и обработчик падал бы на первом же обращении.
+void* createInstance(ModEntry& mod, const MetaType& type, int depth) {
+    std::uint64_t size = type.instanceSize;
+    if (size == 0) size = type.size != 0 ? type.size : 4096;
+    size += 64;  // запас, чтобы чужая раскладка не портила соседнюю память
+    auto buffer = std::make_unique<std::vector<std::uint8_t>>(
+        static_cast<std::size_t>(size), 0);
+    void* instance = buffer->data();
+    mod.ownedInstances.push_back(std::move(buffer));
+    void* ctor = resolveSymbol(mod, "wm$" + type.pkg() + "$" + type.name() + "$wm_new");
+    if (ctor != nullptr) {
+        GuardFrame frame;
+        int32_t signal = WML_GUARD_ENTER(frame);
+        if (signal == 0) reinterpret_cast<void (*)(void*)>(ctor)(instance);
+        guardDone(frame);
+        if (signal != 0) {
+            log(LogLevel::Warn, "конструктор " + type.fqn + " упал: " + signalName(signal));
+            return nullptr;
+        }
+    }
+    initializeReferenceFields(mod, type, instance, depth + 1);
+    return instance;
+}
+
 void initializeReferenceFieldsImpl(ModEntry& mod, const MetaType& type,
                                    std::uint8_t* instance, int depth) {
     if (depth > 3 || instance == nullptr) return;
@@ -447,8 +470,10 @@ void initializeReferenceFieldsImpl(ModEntry& mod, const MetaType& type,
         std::uint64_t pointer = 0;
         std::memcpy(&pointer, instance + field.offset, 8);
         if (pointer != 0) continue;
-        void* nested = nullptr;
-        if (ensureSelf(mod, *fieldType, &nested) != WML_OK || nested == nullptr) continue;
+        // Каждый член получает СВОЙ экземпляр: кеш по типу здесь нельзя, иначе
+        // поля одного типа делят один объект (дефект из примеров).
+        void* nested = createInstance(mod, *fieldType, depth + 1);
+        if (nested == nullptr) continue;
         std::memcpy(instance + field.offset, &nested, 8);
         log(LogLevel::Info, "поле `" + field.name + "` (" + field.type +
                                 ") экземпляра `" + type.fqn + "` создано ядром");
@@ -1231,6 +1256,45 @@ int32_t reloadMod(const std::string& modId) {
     }
     log(LogLevel::Info, "мод " + modId + " перезагружен, generation=" +
                             std::to_string(generation));
+    return WML_OK;
+}
+
+int32_t unloadMod(const std::string& modId) {
+    Registry& reg = registry();
+    ModEntry* target = nullptr;
+    for (auto& mod : reg.mods) {
+        if (mod->id == modId) target = mod.get();
+    }
+    if (target == nullptr) return fail(WML_ERR_INVALID, "мод `" + modId + "` не найден в реестре");
+    if (target->handle == nullptr) return WML_OK;  // уже выгружен
+    for (const auto& other : reg.mods) {
+        if (other.get() == target || other->handle == nullptr) continue;
+        for (const auto& requirement : other->meta.requiresList) {
+            if (requirement.first == target->meta.packageName) {
+                return fail(WML_ERR_DEPENDENCY, "от `" + modId + "` зависит мод " + other->id);
+            }
+        }
+    }
+    if (void* unload = resolveSymbol(*target, entrySymbol(*target, "wm_unload"))) {
+        GuardFrame frame;
+        int32_t signal = WML_GUARD_ENTER(frame);
+        if (signal == 0) callPlain(unload);
+        guardDone(frame);
+        if (signal != 0) {
+            log(LogLevel::Warn, "мод " + modId + ": wm_unload упал (" + signalName(signal) + ")");
+        }
+    }
+    clearSubscribersOwnedBy(target);
+    target->selves.clear();
+    target->ownedInstances.clear();
+    target->symbols.clear();
+    if (dlclose(target->handle) != 0) {
+        log(LogLevel::Warn, "dlclose для " + modId + " не удался");
+    }
+    target->handle = nullptr;
+    target->inited = false;
+    target->status = WML_MOD_UNLOADED;
+    log(LogLevel::Info, "мод " + modId + " выгружен");
     return WML_OK;
 }
 

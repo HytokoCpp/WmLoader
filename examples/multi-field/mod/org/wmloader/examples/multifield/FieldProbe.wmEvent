@@ -1,0 +1,44 @@
+pkg org.wmloader.examples.multifield
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Три поля одного типа в одном событии. Каждое поле получает СВОЙ экземпляр
+// F64Box, поэтому значения 1.5 / 2.5 / 3.5 живут независимо и переживают тики.
+// Если ядро снова начнёт выдавать один экземпляр на тип, здесь появится
+// «ЗАТЁРТО»: во всех трёх полях будет последнее записанное значение.
+event FieldProbe on TickPayload @prio(0) {
+    val a: F64Box
+    val b: F64Box
+    val c: F64Box
+
+    atomic var ticks: u32 = 0
+    atomic var spoiled: u32 = 0
+
+    fun handle(e: TickPayload) -> void !io {
+        ticks = ticks + 1
+
+        if e.tick > 1u32 {
+            if a.value != 1.5 {
+                spoiled = spoiled + 1
+                note("multi-field: ЗАТЁРТО: a={a.value} вместо 1.5")
+            }
+            if b.value != 2.5 {
+                spoiled = spoiled + 1
+                note("multi-field: ЗАТЁРТО: b={b.value} вместо 2.5")
+            }
+            if c.value != 3.5 {
+                spoiled = spoiled + 1
+                note("multi-field: ЗАТЁРТО: c={c.value} вместо 3.5")
+            }
+        }
+
+        a.value = 1.5
+        b.value = 2.5
+        c.value = 3.5
+
+        note("multi-field: тик {e.tick}: a={a.value}, b={b.value}, c={c.value}, тиков {ticks}")
+    }
+}

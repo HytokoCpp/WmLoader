@@ -1,0 +1,38 @@
+pkg org.wmloader.examples.lantern
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Использование светящейся пыли. Приоритет 10 — мод решает раньше остальных,
+// `@cancel` — вправе отменить использование, и тогда пыль не тратится.
+// Днём фонарь не нужен, а во время кулдауна пыль не жжём зря: в обоих случаях
+// `e.cancelled = 1` и строка в лог.
+event UseWatch on UseEvent @prio(10) @cancel {
+    val keys: Keys
+    val dayTime: I64Box
+
+    fun handle(e: UseEvent) -> void !io !mut {
+        if Wm.query(keys.dayTime, dayTime) != 0i32 {
+            note("lantern: снимок мира ещё не публиковался — пыль не жгу")
+            e.cancelled = 1
+            return
+        }
+        if !LanternState.isNight(dayTime.value) {
+            val refused = LanternState.refuse()
+            e.cancelled = 1
+            note("lantern: время {dayTime.value} — не ночь, фонарь не нужен (отказов {refused}), пыль не тратится")
+            return
+        }
+        if !LanternState.canLight() {
+            val left = LanternState.cooldownLeft()
+            val refused = LanternState.refuse()
+            e.cancelled = 1
+            note("lantern: кулдаун, ещё {left} тиков (отказов {refused}), пыль не тратится")
+            return
+        }
+        val burning = LanternState.light()
+        note("lantern: фонарь зажжён игроком {e.player} на {burning} тиков (зажиганий {LanternState.lightsCount()})")
+    }
+}

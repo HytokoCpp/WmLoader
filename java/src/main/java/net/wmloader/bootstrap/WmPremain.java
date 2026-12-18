@@ -68,6 +68,11 @@ public final class WmPremain {
             ClassLoader gameLoader = ClassLoader.getSystemClassLoader();
             String side = resolveSide(config, profile, gameLoader);
 
+            WmLog.info("резолв по загрузчику: " + gameLoader
+                    + ", entrypoint server=" + gameLoader.getResource(
+                            String.valueOf(profile.entrypoint("server")).replace('.', '/') + ".class")
+                    + ", client=" + gameLoader.getResource(
+                            String.valueOf(profile.entrypoint("client")).replace('.', '/') + ".class"));
             try (LoaderClassSource source = new LoaderClassSource(gameLoader)) {
                 ResolutionReport report = PointResolver.resolve(
                         profile, source, side, PointIndex.supportedKinds());
@@ -178,12 +183,27 @@ public final class WmPremain {
         }
     }
 
+    /**
+     * Сторона определяется по фактической команде запуска: в объединённом jar есть и клиент,
+     * и сервер, поэтому наличие класса ничего не говорит, а {@code sun.java.command} — говорит.
+     */
     private static String resolveSide(WmConfig config, VersionProfile profile, ClassLoader loader) {
         if (!"auto".equals(config.side())) {
             return config.side();
         }
+        String command = System.getProperty("sun.java.command", "");
+        String serverMain = profile.entrypoint("server");
         String clientMain = profile.entrypoint("client");
-        boolean client = clientMain != null && loader.getResource(clientMain.replace('.', '/') + ".class") != null;
+        if (serverMain != null && command.contains(serverMain)) {
+            return "server";
+        }
+        if (clientMain != null && command.contains(clientMain)) {
+            return "client";
+        }
+        String clientResource = clientMain == null ? null : clientMain.replace('.', '/') + ".class";
+        boolean client = clientResource != null && loader.getResource(clientResource) != null
+                && !command.contains("server");
+        WmLog.warn("сторона не определена по команде '" + command + "' — считаю " + (client ? "client" : "server"));
         return client ? "client" : "server";
     }
 

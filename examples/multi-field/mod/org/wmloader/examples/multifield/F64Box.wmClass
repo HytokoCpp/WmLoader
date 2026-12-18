@@ -1,0 +1,11 @@
+pkg org.wmloader.examples.multifield
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Одно поле класса — минимальный объект состояния. В событии таких полей три,
+/// и ядро обязано дать каждому свой экземпляр (регрессия: раньше экземпляр был
+/// один на тип, и поля затирали друг друга).
+class F64Box {
+    pub var value: f64 = 0.0
+}

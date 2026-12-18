@@ -9,6 +9,7 @@
 
 | Пример | Что показывает | Проверка |
 |---|---|---|
+| [`flagship/`](flagship/README.md) | **витрина**: блок и предмет, событие использования с `@cancel`, тик с кулдауном, снимок мира, команда в игру — «поставь и поиграй» | `./examples/flagship/selftest.sh` |
 | `mod/` + `java/` | сквозной пример загрузчика: тик, состояние, блок и предмет через мост контента | `ctest -R integration.example` |
 | [`hello-block/`](hello-block/README.md) | блок и предмет через мост контента, лог объявления | `./examples/hello-block/selftest.sh` |
 | [`tick-logic/`](tick-logic/README.md) | логика: состояние, два порога, реакция на тик | `./examples/tick-logic/selftest.sh` |
@@ -17,6 +18,8 @@
 | [`self-subscribe/`](self-subscribe/README.md) | мод подписывается на событие сам, через мост ядра | `./examples/self-subscribe/selftest.sh` |
 | [`read-world/`](read-world/README.md) | чтение снимка мира: позиция игрока, время суток | `./examples/read-world/selftest.sh` |
 | [`graceful-exit/`](graceful-exit/README.md) | проверка на старте и тихий уход мода без падения | `./examples/graceful-exit/selftest.sh` |
+| [`multi-field/`](multi-field/README.md) | три поля одного типа в событии не затирают друг друга | `./examples/multi-field/selftest.sh` |
+| [`self-unload/`](self-unload/README.md) | мод сам просит ядро выгрузить его, соседи живы | `./examples/self-unload/selftest.sh` |
 
 ## Как устроена проверка
 
@@ -45,6 +48,9 @@
 ./examples/self-subscribe/selftest.sh
 ./examples/read-world/selftest.sh
 ./examples/graceful-exit/selftest.sh
+./examples/multi-field/selftest.sh
+./examples/self-unload/selftest.sh
+./examples/flagship/selftest.sh
 ```
 
 ## Чего в примерах нет

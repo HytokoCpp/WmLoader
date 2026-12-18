@@ -1,0 +1,16 @@
+pkg org.wmloader.examples.watchman
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Сосед: продолжает тикать после того, как первый мод выгрузил себя.
+event WatchmanTick on WatchmanPayload @prio(0) {
+    atomic var ticks: u32 = 0
+
+    fun handle(e: WatchmanPayload) -> void !io {
+        ticks = ticks + 1
+        note("watchman: тик {e.tick}, всего {ticks}")
+    }
+}

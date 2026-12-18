@@ -1,0 +1,15 @@
+pkg com.wml.multi
+
+/// Три поля одного типа в одном событии: каждый член обязан получить свой
+/// экземпляр, иначе значения перетирают друг друга.
+class F64Box {
+    var stored: f64 = 0.0
+
+    pub fun put(value: f64) -> void {
+        stored = value
+    }
+
+    pub fun get() -> f64 {
+        return stored
+    }
+}

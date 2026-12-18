@@ -28,6 +28,7 @@ public final class RedirectTest {
     private static final String HANDLER = "net/wmloader/runtime/Hooks";
 
     public static void main(String[] args) throws Exception {
+        TestSupport.requireGame("RedirectTest");
         Path jar = TestSupport.referenceJar();
         VersionProfile profile = ProfileLoader.load(TestSupport.profileFile());
 

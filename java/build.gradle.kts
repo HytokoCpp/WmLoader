@@ -6,6 +6,7 @@
 // Сборка должна работать без сети при наличии third_party/asm.
 
 import groovy.json.JsonSlurper
+import java.util.zip.ZipFile
 
 plugins {
     java
@@ -80,6 +81,8 @@ val shade = tasks.register<JavaExec>("shade") {
     classpath = buildTools.runtimeClasspath
     mainClass = "Shade"
     val outDir = layout.buildDirectory.dir("agent")
+    inputs.dir(layout.buildDirectory.dir("classes/java/main"))
+    inputs.files(asmDir.listFiles()?.toList() ?: emptyList<File>())
     outputs.dir(outDir)
     doFirst { outDir.get().asFile.deleteRecursively() }
     doFirst {
@@ -121,10 +124,16 @@ tasks.register<JavaExec>("testFast") {
     dependsOn(tasks.named("testClasses"))
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "net.wmloader.test.FastTests"
-    val nativeLib = System.getProperty("wmloader.native") ?: "../build-native/libwmloader.dylib"
+    val nativeLib = providers.gradleProperty("native").orNull
+        ?: System.getProperty("wmloader.native")
+        ?: "../build-native/libwmloader.dylib"
     systemProperty("wmloader.native", nativeLib)
+    providers.gradleProperty("game.jar").orNull?.let { systemProperty("wm.game.jar", it) }
     if (referenceJar.isPresent) {
-        systemProperty("wm.jar", referenceJar.get())
+        systemProperty("wm.game.jar", referenceJar.get())
+    }
+    if (providers.gradleProperty("wmlo.modified").orNull?.toBoolean() == true) {
+        systemProperty("wmlo.modified", "true")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     doFirst {
@@ -139,10 +148,16 @@ tasks.register<JavaExec>("testGame") {
     dependsOn(tasks.named("testClasses"))
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "net.wmloader.test.GameTests"
-    val nativeLib = System.getProperty("wmloader.native") ?: "../build-native/libwmloader.dylib"
+    val nativeLib = providers.gradleProperty("native").orNull
+        ?: System.getProperty("wmloader.native")
+        ?: "../build-native/libwmloader.dylib"
     systemProperty("wmloader.native", nativeLib)
+    providers.gradleProperty("game.jar").orNull?.let { systemProperty("wm.game.jar", it) }
     if (referenceJar.isPresent) {
-        systemProperty("wm.jar", referenceJar.get())
+        systemProperty("wm.game.jar", referenceJar.get())
+    }
+    if (providers.gradleProperty("wmlo.modified").orNull?.toBoolean() == true) {
+        systemProperty("wmlo.modified", "true")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     doFirst {
@@ -161,32 +176,65 @@ tasks.named("check") { dependsOn("testFast") }
 
 fun jsonMap(file: File): Map<String, Any?> = JsonSlurper().parse(file) as Map<String, Any?>
 
-/** Каталог установки Minecraft: macOS/Windows/Linux + переопределение -PminecraftHome. */
-fun minecraftHome(): File {
-    providers.gradleProperty("minecraftHome").orNull?.let { return file(it) }
-    val os = System.getProperty("os.name").lowercase()
-    val home = File(System.getProperty("user.home"))
-    return when {
-        os.contains("mac") -> File(home, "Library/Application Support/minecraft")
-        os.contains("win") -> File(System.getenv("APPDATA") ?: home.absolutePath, ".minecraft")
-        else -> File(home, ".minecraft")
-    }
+/**
+ * Официальная ванильная установка: каталог проекта `runtime/<id>/` (json + jar + libraries).
+ * Установку готовит поток сборки; мы её только читаем. Чужие/модифицированные клиенты
+ * подключаются явно (-PminecraftHome=… / -Pversion=26.3-mcp) и с предупреждением в лог.
+ */
+fun officialInstall(version: String): File? {
+    val dir = file(providers.gradleProperty("runtimeDir").orNull ?: "runtime").resolve(version)
+    val json = File(dir, "$version.json")
+    val jar = dir.listFiles { f -> f.isFile && f.name.endsWith(".jar") }?.firstOrNull()
+    return if (json.isFile && jar != null) dir else null
 }
 
-data class Launch(val mainClass: String, val classpath: List<File>, val jvmArgs: List<String>)
+fun launcherHome(): File? {
+    providers.gradleProperty("minecraftHome").orNull?.let { return file(it) }
+    return null
+}
+
+data class Launch(val mainClass: String, val classpath: List<File>, val jvmArgs: List<String>, val note: String)
 
 /** Собирает mainClass, classpath и ванильные JVM-аргументы по version json. */
 fun launchFor(version: String): Launch {
-    val mcHome = minecraftHome()
-    val versionDir = File(mcHome, "versions/$version")
-    val versionJson = File(versionDir, "$version.json")
-    val clientJar = versionDir.listFiles { f -> f.name.endsWith(".jar") }?.firstOrNull()
-        ?: throw GradleException("нет jar версии $version в $versionDir — укажите -Pversion или -PminecraftHome")
+    val official = officialInstall(version)
+    val home: File
+    val note: String
+    if (official != null) {
+        home = official
+        note = "официальная установка проекта: ${official.absolutePath}"
+    } else if (launcherHome() != null) {
+        home = launcherHome()!!
+        note = "внимание: используется установка лаунчера ${home.absolutePath}; " +
+            "если это модифицированный клиент (26.3-mcp, HytoCraft), загрузчик работает не с ванилью"
+    } else {
+        throw GradleException(
+            "нет официальной установки runtime/$version (нужны $version.json, jar и libraries). " +
+                "Её скачивает поток сборки; ручной вариант: положить json+jar+libraries в runtime/$version " +
+                "или указать -PminecraftHome=<каталог .minecraft>. Модифицированные клиенты " +
+                "подключаются явно через -Pversion=26.3-mcp."
+        )
+    }
+    if (version.contains("-mcp") || version.contains("HytoCraft")) {
+        logger.warn("WmLoader: -Pversion=$version — это НЕ ванильный клиент Minecraft, прогон на нём не приёмка")
+    }
+    logger.lifecycle("WmLoader: клиент — $note")
+
+    val versionDir = if (home.name == version) home else File(home, "versions/$version")
+    val versionJson = if (home.name == version) File(home, "$version.json") else File(versionDir, "$version.json")
+    val clientJar = if (home.name == version) {
+        home.listFiles { f -> f.isFile && f.name.endsWith(".jar") }?.firstOrNull()
+    } else {
+        versionDir.listFiles { f -> f.isFile && f.name.endsWith(".jar") }?.firstOrNull()
+    }
     if (!versionJson.isFile) {
         throw GradleException("нет $versionJson — версия $version не установлена")
     }
+    if (clientJar == null) {
+        throw GradleException("нет jar версии $version в $versionDir")
+    }
     val root = jsonMap(versionJson)
-    val librariesDir = File(mcHome, "libraries")
+    val librariesDir = if (home.name == version) File(home, "libraries") else File(home, "libraries")
     val artifacts = mutableListOf<File>()
     @Suppress("UNCHECKED_CAST")
     for (library in (root["libraries"] as List<Map<String, Any?>>)) {
@@ -219,17 +267,119 @@ fun launchFor(version: String): Launch {
         }
     }
     collect(root["arguments"])
+    val gameJar = unwrapBundler(clientJar)
     return Launch(
         mainClass = root["mainClass"] as? String ?: "net.minecraft.client.main.Main",
-        classpath = listOf(clientJar) + artifacts,
+        classpath = listOf(gameJar) + artifacts,
         jvmArgs = jvmArgs,
+        note = note,
     )
 }
 
 fun runDir(): File = file(providers.gradleProperty("runDir").orNull ?: "run")
 
+/**
+ * Официальный server.jar — бандлер: внутри лежит `versions/<id>/server-<id>.jar`, а в
+ * `META-INF/versions.list` — его путь. На класспуте игры должен быть внутренний jar,
+ * иначе не резолвится ни один класс. Клиентский jar обычно финальный, но проверяем оба.
+ */
+fun unwrapBundler(jar: File): File {
+    val isBundler = ZipFile(jar).use { zip ->
+        zip.getEntry("META-INF/versions.list") != null
+    }
+    if (!isBundler) return jar
+    val cacheDir = layout.buildDirectory.dir("bundler/${jar.nameWithoutExtension}").get().asFile
+    cacheDir.mkdirs()
+    ZipFile(jar).use { zip ->
+        val list = zip.getEntry("META-INF/versions.list")
+        val line = zip.getInputStream(list).bufferedReader().readLines().first { it.isNotBlank() }
+        // формат: <hash>\t<id>\t<путь внутри бандлера>
+        val inner = line.split("\t").last().trim()
+        val entry = zip.getEntry(inner) ?: throw GradleException("в бандлере $jar нет $inner")
+        val target = File(cacheDir, File(inner).name)
+        if (!target.isFile || target.length() != entry.size) {
+            zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+            logger.lifecycle("WmLoader: бандлер распакован → ${target.absolutePath}")
+        }
+        return target
+    }
+}
+
+/** Каталог assets: из официальной установки, из -Passets или (только чтение) из лаунчера. */
+fun assetsDir(launch: Launch): File {
+    providers.gradleProperty("assets").orNull?.let { return file(it) }
+    val version = providers.gradleProperty("version").orNull ?: "26.3"
+    officialInstall(version)?.let { dir ->
+        val local = File(dir, "assets")
+        if (local.isDirectory) return local
+    }
+    launcherHome()?.let { home ->
+        val shared = File(home, "assets")
+        if (shared.isDirectory) {
+            logger.lifecycle("WmLoader: assets берутся из лаунчера только на чтение: ${shared.absolutePath}")
+            return shared
+        }
+    }
+    return File(officialInstall(version) ?: runDir(), "assets")
+}
+
+/**
+ * Нативное ядро: -Pnative → WM_NATIVE_LIB → стандартные места сборки.
+ * Не найдено — громкое сообщение до старта игры (и отказ при -PrequireNative=true),
+ * а не тихая деградация «advice работает, события не уходят».
+ */
+fun nativeLibrary(): File? {
+    providers.gradleProperty("native").orNull?.let { configured ->
+        val candidate = file(configured)
+        if (candidate.isFile) return candidate
+        if (candidate.isDirectory) {
+            candidate.walkTopDown().firstOrNull { it.name.startsWith("libwmloader.") }?.let { return it }
+        }
+        logger.warn("WmLoader: -Pnative=$configured не найден")
+    }
+    System.getenv("WM_NATIVE_LIB")?.takeIf { it.isNotBlank() }?.let {
+        val candidate = file(it)
+        if (candidate.isFile) return candidate
+    }
+    val roots = listOf("../build/native", "../build/check-all/native", "../build/patch/native",
+                       "../build/live/native", "../build-native")
+    for (root in roots) {
+        val dir = file(root)
+        if (!dir.isDirectory) continue
+        dir.walkTopDown().firstOrNull { it.name.startsWith("libwmloader.") }?.let { return it }
+    }
+    return null
+}
+
+/** Проверка ядра перед стартом: сообщение (и отказ, если просили строгость). */
+/** Прописывает абсолютный путь к ядру в wmloader.json: относительные пути путали агент. */
+fun linkConfigNative(run: File, native: File) {
+    val config = File(run, "wmloader.json")
+    if (!config.isFile) return
+    val text = config.readText()
+    val updated = Regex("\"nativeLib\"\\s*:\\s*\"[^\"]*\"")
+        .replace(text, "\"nativeLib\": \"${native.absolutePath.replace("\\", "\\\\")}\"")
+    if (updated != text) config.writeText(updated)
+}
+
+fun requireNativeOrWarn(): File? {
+    val found = nativeLibrary()
+    if (found != null) {
+        logger.lifecycle("WmLoader: нативное ядро — ${found.absolutePath}")
+        return found
+    }
+    val message = "нативное ядро не найдено (искал -Pnative, WM_NATIVE_LIB, ../build/*/native, ../build-native). " +
+        "Соберите его: cmake -G Ninja -S ../native -B ../build/native && cmake --build ../build/native. " +
+        "Запуск продолжится в режиме проверки: advice работает, события в натив не уходят."
+    if (providers.gradleProperty("requireNative").orNull?.toBoolean() == true) {
+        throw GradleException(message)
+    }
+    logger.warn("WmLoader: $message")
+    return null
+}
+
 fun prepareRuntime(): Triple<Launch, File, File> {
-    val version = providers.gradleProperty("version").orNull ?: "26.3-mcp"
+    val version = providers.gradleProperty("version").orNull ?: "26.3"
     val launch = launchFor(version)
     val run = runDir()
     val mods = file(providers.gradleProperty("mods").orNull ?: File(run, "mods").path)
@@ -249,9 +399,9 @@ fun prepareRuntime(): Triple<Launch, File, File> {
               "profile": "minecraft-26.3",
               "profilesDir": "profiles",
               "modsDir": "mods",
-              "nativeLib": "../build-native/libwmloader.dylib",
+              "nativeLib": "libwmloader.dylib",
               "mode": "agent",
-              "side": "client",
+              "side": "auto",
               "strict": false,
               "verify": false,
               "contentProviders": [],
@@ -274,17 +424,19 @@ tasks.register<JavaExec>("runClient") {
         val (prepared, run, _) = launch.get()
         classpath = files(prepared.classpath)
         workingDir = run
+        requireNativeOrWarn()?.let { linkConfigNative(run, it) }
         jvmArgs(
             "-XstartOnFirstThread",
+            "--sun-misc-unsafe-memory-access=allow",
             "--enable-native-access=ALL-UNNAMED",
             "-javaagent:${tasks.named<Jar>("agentJar").get().archiveFile.get().asFile.absolutePath}",
             "-Dwmloader.home=${run.absolutePath}",
         )
         args(
             "--username", providers.gradleProperty("username").orNull ?: "DevAgent",
-            "--version", providers.gradleProperty("version").orNull ?: "26.3-mcp",
+            "--version", providers.gradleProperty("version").orNull ?: "26.3",
             "--gameDir", run.absolutePath,
-            "--assetsDir", File(minecraftHome(), "assets").absolutePath,
+            "--assetsDir", assetsDir(prepared).absolutePath,
             "--assetIndex", providers.gradleProperty("assetIndex").orNull ?: "34",
             "--accessToken", "0",
             "--uuid", "00000000000000000000000000000001",
@@ -295,6 +447,8 @@ tasks.register<JavaExec>("runClient") {
 
 tasks.register<JavaExec>("runServer") {
     group = "application"
+    // без stdin сервер получает EOF и сразу выходит — держим его открытым, пока процесс не остановят
+    standardInput = System.`in`
     description = "Dedicated-сервер без окна с агентом (логи в run/logs)"
     dependsOn(agentJar)
     val launch = providers.provider { prepareRuntime() }
@@ -302,20 +456,29 @@ tasks.register<JavaExec>("runServer") {
     doFirst {
         val (prepared, run, mods) = launch.get()
         classpath = files(prepared.classpath)
-        workingDir = run
-        File(run, "eula.txt").writeText("eula=true\n")
-        // снимаем залипший лок мира от предыдущего прогона: иначе сервер не стартует
-        File(run, "world/session.lock").delete()
-        val props = File(run, "server.properties")
+        // мир сервера живёт отдельно от каталога загрузчика: проще удалить и получить чистый старт
+        val serverDir = File(run, "server")
+        serverDir.mkdirs()
+        workingDir = serverDir
+        File(serverDir, "eula.txt").writeText("eula=true\n")
+        File(serverDir, "world/session.lock").delete()
+        val props = File(serverDir, "server.properties")
         if (!props.isFile) {
-            props.writeText("level-type=minecraft\\:flat\nonline-mode=false\nmax-tick-time=-1\n")
+            val port = providers.gradleProperty("serverPort").orNull ?: "25585"
+            props.writeText(
+                "level-type=minecraft\\:flat\nonline-mode=false\nmax-tick-time=-1\n" +
+                    "white-list=false\nsync-chunk-writes=false\nview-distance=6\n" +
+                    "server-port=$port\n"
+            )
         }
+        requireNativeOrWarn()?.let { linkConfigNative(run, it) }
         jvmArgs(
+            "--sun-misc-unsafe-memory-access=allow",
             "--enable-native-access=ALL-UNNAMED",
             "-javaagent:${tasks.named<Jar>("agentJar").get().archiveFile.get().asFile.absolutePath}",
             "-Dwmloader.home=${run.absolutePath}",
         )
-        args("--nogui", "--universe", run.absolutePath)
-        logger.lifecycle("WmLoader: сервер стартует, моды из $mods, логи в ${File(run, "logs")}")
+        args("--nogui", "--universe", serverDir.absolutePath)
+        logger.lifecycle("WmLoader: сервер стартует, моды из $mods, мир в $serverDir, логи в ${File(run, "logs")}")
     }
 }

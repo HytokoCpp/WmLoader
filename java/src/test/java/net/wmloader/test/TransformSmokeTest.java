@@ -30,6 +30,7 @@ public final class TransformSmokeTest {
             "enter", "exit", "wrap", "fieldGet", "fieldSet", "enterThis", "exitThis");
 
     public static void main(String[] args) throws Exception {
+        TestSupport.requireGame("TransformSmokeTest");
         Path jar = TestSupport.referenceJar();
         VersionProfile profile = ProfileLoader.load(TestSupport.profileFile());
 

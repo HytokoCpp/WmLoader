@@ -21,6 +21,7 @@ public final class RegistryBridgeTest {
     private static final String HOSTILE = "PROBE_";
 
     public static void main(String[] args) throws Exception {
+        TestSupport.requireGame("RegistryBridgeTest");
         Path javaHome = Path.of(System.getProperty("java.home"));
         Path java = javaHome.resolve("bin").resolve("java");
         TestSupport.check(Files.isExecutable(java), "java доступна: " + java);

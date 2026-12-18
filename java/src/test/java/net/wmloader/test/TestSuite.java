@@ -25,9 +25,16 @@ final class TestSuite {
             if (nativeLib != null) {
                 command.add("-Dwmloader.native=" + nativeLib);
             }
-            String referenceJar = System.getProperty("wm.jar");
-            if (referenceJar != null && !referenceJar.isBlank()) {
-                command.add("-Dwm.jar=" + referenceJar);
+            // пробрасываем всё, что нужно дочерним тестам: путь к игре и разрешение модифицированной сборки
+            for (String property : new String[] {"wm.jar", "wm.game.jar", "wmlo.modified"}) {
+                String value = System.getProperty(property);
+                if (value != null && !value.isBlank()) {
+                    command.add("-D" + property + "=" + value);
+                }
+            }
+            String envJar = System.getenv("WM_GAME_JAR");
+            if (envJar != null && !envJar.isBlank()) {
+                command.add("-Dwm.game.jar=" + envJar);
             }
             command.add("-cp");
             command.add(classpath);

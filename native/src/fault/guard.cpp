@@ -132,6 +132,8 @@ void guardDone(GuardFrame& frame) {
     gFrames.activeSignal = 0;
 }
 
+bool faultsActive() { return gFrames.depth > 0; }
+
 const char* signalName(int32_t signal) {
     switch (signal) {
         case SIGSEGV: return "SIGSEGV (некорректный доступ к памяти)";

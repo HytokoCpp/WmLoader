@@ -25,6 +25,9 @@
 //                всегда даёт dt = 0: сравнивать ещё не с чем).
 //   --answer-calls  играть роль Java: исполнять CALL из обратного кольца таблицей
 //                дескрипторов ядра и закрывать его `wml_complete(seq, status, value)`.
+//   --probe      проверить символ мода после всех записей: `--probe <symbol>
+//                <signature>`. После само-выгрузки мода ожидается rc=-4
+//                (`WML_ERR_MOD_NOT_LOADED`).
 //   --frame      опубликовать кадр снимка мира (`wml_snapshot_begin` → set → commit).
 //                Поля через запятую, имена — из WmlSnapshot.java:
 //                `playerPresent=1,px=128.5,py=64,pz=-300.25,dayTime=6000,tick=7`.
@@ -345,6 +348,13 @@ int main(int argc, char** argv) {
     }
 
     bool ok = loaded > 0;
+    std::vector<std::pair<std::string, std::string>> probes;
+    for (int arg = 2; arg < argc; ++arg) {
+        if (std::strcmp(argv[arg], "--probe") == 0 && arg + 2 < argc) {
+            probes.emplace_back(argv[arg + 1], argv[arg + 2]);
+        }
+    }
+
     for (int arg = 2; arg < argc;) {
         const std::string option = argv[arg];
         if (option == "--bind") {
@@ -380,6 +390,13 @@ int main(int argc, char** argv) {
                 break;
             }
             arg += 2;
+        } else if (option == "--probe") {
+            if (arg + 2 >= argc) {
+                std::printf("FAIL --probe: нужны <symbol> <signature>\n");
+                ok = false;
+                break;
+            }
+            arg += 3;  // выполняется после всех записей: см. probes
         } else if (option == "--answer-calls") {
             gAnswerCalls = true;
             ++arg;
@@ -447,6 +464,14 @@ int main(int argc, char** argv) {
     }
 
     if (gAnswerCalls) drainReverse();
+
+    for (const auto& probe : probes) {
+        std::int64_t value = 0;
+        const std::int32_t probeRc =
+            wml_call(probe.first.c_str(), probe.second.c_str(), nullptr, 0, &value, nullptr, 0);
+        std::printf("проба символа %s: rc=%d (%s)\n", probe.first.c_str(), probeRc,
+                    wml_last_error());
+    }
 
     rc = wml_unload_all();
     if (rc != WML_OK) {

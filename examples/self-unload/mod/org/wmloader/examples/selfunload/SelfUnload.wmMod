@@ -1,0 +1,28 @@
+pkg org.wmloader.examples.selfunload
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Мод, который сам себя выгружает по условию, не роняя процесс и не мешая
+// соседям. Выгрузку исполняет ядро на границе `wml_pump` — из обработчика
+// библиотеку не выгружают никогда.
+//
+// `id` мода — имя его каталога в `mods/`; в selftest это `self-unload`.
+mod SelfUnload 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.examples.selfunload/GuardedTick as tick
+
+    on load start
+    on unload stop
+
+    fun start() -> void !io {
+        note("self-unload: старт, подписываюсь на тик")
+        Wm.registerEvent(1800, "org.wmloader.examples.selfunload/TickPayload")
+        Wm.subscribe(1800, 0, tick.handle)
+    }
+
+    fun stop() -> void !io {
+        note("self-unload: выгружен ядром")
+    }
+}

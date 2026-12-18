@@ -1,0 +1,13 @@
+pkg org.wmloader.examples.lantern
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Событие использования светящейся пыли. В профиле запуска оно привязано к
+/// предмету `wmflag:lantern_dust`, поэтому каждый пришедший `UseEvent` — про нашу
+/// пыль. Поле `cancelled` даёт моду право отменить использование: пыль не
+/// тратится (класс, а не struct — иначе ядро не прочитает отмену).
+class UseEvent {
+    pub var player: i64 = 0
+    pub var cancelled: i32 = 0
+}

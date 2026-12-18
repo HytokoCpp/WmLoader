@@ -1,0 +1,26 @@
+pkg org.wmloader.examples.lantern
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Фонарь из светящейся пыли — витрина WmLoader: блок и предмет через мост
+// контента (Java-провайдер), событие использования с `@cancel` и приоритетом,
+// логика на тиках с настоящим кулдауном, чтение снимка мира и команда в игру.
+//
+// События привязывает хост: тик — `wml_set_tick_event(1004)`, использование —
+// `wml_bind_event2(1100, "org.wmloader.examples.lantern/UseEvent", NULL)`.
+mod Lantern 1.0.0 @game(minecraft, 26.3) @side(client) {
+    on load ready
+    on unload bye
+
+    fun ready() -> void !io !mut {
+        Wm.registerEvent(1004, "org.wmloader.examples.lantern/TickPayload")
+        note("lantern: готов, пыль жжёт по ночам, кулдаун {LanternState.cooldownTotal()} тиков")
+    }
+
+    fun bye() -> void !io !mut {
+        note("lantern: выгружен, зажиганий {LanternState.lightsCount()}, отказов {LanternState.refusalsCount()}")
+    }
+}

@@ -1,0 +1,29 @@
+pkg org.wmloader.examples.selfunload
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Условие «пора уходить» — третий тик. Мод просит ядро выгрузить себя и
+// возвращается из обработчика; ядро исполнит выгрузку на границе пампа.
+event GuardedTick on TickPayload @prio(0) {
+    atomic var ticks: u32 = 0
+    atomic var leaving: u32 = 0
+
+    fun handle(e: TickPayload) -> void !io {
+        ticks = ticks + 1
+        note("self-unload: тик {e.tick}, всего {ticks}")
+
+        if e.tick < 3u32 {
+            return
+        }
+        if leaving != 0u32 {
+            return
+        }
+        leaving = 1
+        note("self-unload: условие выполнено, прошу выгрузку")
+        val rc = Wm.unload("self-unload")
+        note("self-unload: просьба принята, код {rc}")
+    }
+}

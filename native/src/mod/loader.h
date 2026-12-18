@@ -37,6 +37,9 @@ struct ModEntry {
     std::unordered_map<std::string, bool> selfInit;
     // Экземпляры mount, полученные у мода через wm_mount$<alias> (события).
     std::unordered_map<std::string, void*> mountInstances;
+    // Экземпляры, созданные ядром для ссылочных полей (каждый член — свой объект),
+    // живут до выгрузки мода.
+    std::vector<std::unique_ptr<std::vector<std::uint8_t>>> ownedInstances;
 };
 
 struct DepEntry;
@@ -58,6 +61,9 @@ int32_t loadAll(const std::string& modsDir, int32_t flags);
 int32_t unloadAll();
 // Частичная перезагрузка одного мода (generation++, снятие его подписок).
 int32_t reloadMod(const std::string& modId);
+// Выгрузить один мод (wm_unload → dlclose → снятие подписок). Отказ, если от
+// него зависят загруженные моды.
+int32_t unloadMod(const std::string& modId);
 
 // Выключить мод после падения: снять подписки, отправить FAULT в кольцо.
 void disableMod(ModEntry& mod, std::int32_t faultCode, const std::string& message);
@@ -77,6 +83,8 @@ void* mountInstance(ModEntry& mod, const std::string& alias);
 // Создать экземпляры для нулевых ссылочных полей (class/event) — используется и
 // для собственных экземпляров, и для полученных из mount.
 void initializeReferenceFields(ModEntry& mod, const MetaType& type, void* instance, int depth);
+// Новый экземпляр типа (не из кеша self): свой буфер + wm_new + его ссылочные поля.
+void* createInstance(ModEntry& mod, const MetaType& type, int depth = 0);
 ModEntry* findModByPackage(const std::string& package);
 ModEntry* findModBySymbol(const std::string& symbol);
 // Тип по полному имени: сначала в загруженных модах, затем в разрешённых зависимостях.

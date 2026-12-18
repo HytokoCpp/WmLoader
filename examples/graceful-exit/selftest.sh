@@ -65,10 +65,13 @@ wml_ok "мод назвал причину: нет grace.conf в рабочем 
 if grep -q 'graceful-exit: работаю' "$no_config"; then
     wml_die "мод считает, что работает, хотя конфига нет"
 fi
-if grep -q 'EVENT_RESULT eventId=1700' "$no_config"; then
-    wml_die "погашенный мод всё равно получил тик"
+if grep -q 'EVENT_RESULT eventId=1700 cancelled=0 handled=1' "$no_config"; then
+    wml_die "погашенный мод всё равно получил тик (handled=1)"
 fi
-wml_ok "погашенный мод не подписался: тики проходят мимо (нет ни одного EVENT_RESULT)"
+calls=$(grep -c 'EVENT_RESULT eventId=1700 cancelled=0 handled=0' "$no_config")
+[ "$calls" -ge 1 ] ||
+    wml_die "тики вообще не дошли до ядра — проверка ничего не показала"
+wml_ok "погашенный мод не подписался: тики проходят мимо (handled=0, $calls раз)"
 
 grep -q 'мод graceful-exit 1.0.0  status=0' "$no_config" ||
     wml_die "ядро не подтвердило загрузку graceful-exit"
