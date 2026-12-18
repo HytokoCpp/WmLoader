@@ -160,6 +160,8 @@ if [ -n "$EXPECT_SIGNAL" ]; then
 fi
 
 # ── Рабочий мод ───────────────────────────────────────────────────────────────
+# В режиме flagship рабочий мод — витрина «Фонарь», у неё свой блок проверок ниже.
+if [ "$MODE" != "flagship" ]; then
 # Имя мода в строке ядра: из .wmMeta (WMTA/3) или из имени каталога — принимаем оба вида.
 if found_re '\[loaded\]' && found_re '[Ll]ive[Tt]ick'; then
     pass "рабочий мод загружен" "$(first_line '\[loaded\]')"
@@ -185,8 +187,61 @@ if [ "$HEARTBEATS" -ge 2 ]; then
 else
     fail "тики идут потоком" "мод напечатал $HEARTBEATS порций по 20 тиков (нужно ≥2)"
 fi
+fi  # не flagship
 
-if [ "$MODE" = "content" ]; then
+if [ "$MODE" = "flagship" ]; then
+    # Мод-витрина «Фонарь» из examples/flagship: живые строки самого мода.
+    if found_re 'мод [0-9]+ (flagship|Lantern) \[loaded\]'; then
+        pass "мод «Фонарь» загружен" "$(first_line '\[loaded\]')"
+    else
+        fail "мод «Фонарь» загружен" "нет строки 'мод N flagship/Lantern [loaded]'"
+    fi
+    if found "lantern: готов"; then
+        pass "wm_init мода фонаря" "$(first_line 'lantern: готов')"
+    else
+        fail "wm_init мода фонаря" "мод не напечатал 'lantern: готов …'"
+    fi
+    LANTERN_TICKS=$(count_re 'lantern: тик [0-9]+')
+    LANTERN_TICKS=${LANTERN_TICKS:-0}
+    if [ "$LANTERN_TICKS" -ge 2 ]; then
+        pass "тик доходит и мод его считает" "отчётов мода: $LANTERN_TICKS, последний: $(last_line 'lantern: тик [0-9]+')"
+    else
+        fail "тик доходит и мод его считает" "мод напечатал $LANTERN_TICKS отчётов по тику (нужно ≥2)"
+    fi
+    # Снимок: мод спрашивает Wm.query(PLAYER_PRESENT) и, если игрок есть, читает координаты
+    # через Wm.queryF64. На headless-сервере игрока нет — тогда строка честно говорит об этом,
+    # и это всё равно доказывает, что запрос к снимку вернулся.
+    if found_re 'lantern: тик [0-9]+, горит'; then
+        if found "игрока в снимке нет"; then
+            pass "снимок мира читается (Wm.query)" "игрока в снимке нет (сервер без клиента): $(first_line 'игрока в снимке нет')"
+        else
+            pass "снимок мира читается (Wm.query/queryF64)" "$(first_line 'lantern: тик [0-9]+, горит')"
+        fi
+    else
+        fail "снимок мира читается (Wm.query)" "мод не дошёл до отчёта по снимку"
+    fi
+    # Фикстура зажигает фонарь принудительно (в продукте его зажигает игрок пылью) —
+    # строка-маркер должна быть в логе, иначе непонятно, откуда взялось горение.
+    if found "flagship-fixture: фонарь зажжён принудительно"; then
+        pass "фикстура помечена (фонарь зажжён принудительно)" "$(first_line 'flagship-fixture')"
+    else
+        echo "ЗАМЕЧАНИЕ: нет строки 'flagship-fixture: фонарь зажжён принудительно' — горение фонаря не отмечено как принудительное"
+    fi
+    if found_re 'lantern: игра ответила кадром [0-9]+'; then
+        pass "команда мода получила ответ (Wm.submit + Wm.takeResult)" \
+             "$(first_line 'игра ответила кадром')"
+    else
+        fail "команда мода получила ответ (Wm.submit + Wm.takeResult)" \
+             "нет строки 'lantern: игра ответила кадром N' — запрос кадра не отправлялся или ответ не пришёл"
+    fi
+    if found "wmflag:lantern_block" && found "wmflag:lantern_dust"; then
+        pass "блок и предмет фонаря в креативе" "$(first_line 'креатив-приёмка.*wmflag')"
+    else
+        fail "блок и предмет фонаря в креативе" "в логе нет обоих id (wmflag:lantern_block, wmflag:lantern_dust)"
+    fi
+fi
+
+if [ "$MODE" = "content" ] || [ "$MODE" = "flagship" ]; then
     REGISTERED="$(found_re 'зарегистрировано [0-9]+ записей' && first_line 'зарегистрировано' || true)"
     REGISTERED_COUNT="$(printf '%s' "$REGISTERED" | grep -oE 'зарегистрировано [0-9]+' | grep -oE '[0-9]+' || true)"
     if [ -n "$REGISTERED_COUNT" ] && [ "$REGISTERED_COUNT" -ge 2 ]; then

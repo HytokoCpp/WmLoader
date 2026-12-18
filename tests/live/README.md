@@ -57,6 +57,7 @@ bash tests/live/run.sh --with-window   # то же на клиенте, с ок�
 | `broken-hash` | `01-broken` (испорченный `.dylib`) + `02-livetick` | битый `binary_hash` отбит до `dlopen` с внятной причиной, рабочий мод рядом работает | ~15 с |
 | `crash-init` | `01-crash` (SIGSEGV в `wm_init`) + `02-livetick` | падение мода в `wm_init` перехвачено, назван именно `SIGSEGV`, сосед тикает после отказа | ~15 с |
 | `crash-abort` | `01-abort` (SIGABRT из `abort()`) + `02-livetick` | то же для второго сигнала: ядро обязано назвать `SIGABRT`, а не «упал вообще» | ~15 с |
+| `flagship` | `examples/flagship` («Фонарь»): мод-витрина + Java-провайдер контента + пакет API в store | мод грузится, `wm_init` печатает «готов», тик доходит и считается, снимок читается через `Wm.query`, блок и предмет фонаря в креативе. `Wm.submit`+`Wm.takeResult` требует игрока (см. ограничения) | ~20 с |
 | `stack-overflow` | `01-stack` (бесконечная не-хвостовая рекурсия в `wm_init`) + `02-livetick` | переполнение стека перехвачено (`wm_init упал: SIGSEGV/SIGBUS`), `FAULT` в шине, сосед тикает, нет сообщений об арене — падение именно стека, а не памяти | ~15 с |
 | `no-fault` | `01-crash` + `02-livetick` | акцент на изоляции: живой мод продолжает тикать **после** строки отказа (сверка номеров строк в логе) | ~15 с |
 | `both` | оба плохих + рабочий | всё отрицательное вместе | ~18 с |
@@ -67,6 +68,7 @@ WM_LIVE_MODE=broken-hash bash tests/live/run.sh          # сервер, без 
 WM_LIVE_MODE=crash-init  bash tests/live/run.sh
 WM_LIVE_MODE=crash-abort bash tests/live/run.sh
 WM_LIVE_MODE=stack-overflow bash tests/live/run.sh
+WM_LIVE_MODE=flagship bash tests/live/run.sh
 bash tests/live/run.sh --with-window                     # клиент с окном (positive)
 WM_LIVE_MODE=broken-hash bash tests/live/run.sh --with-window   # окно + отказ мода
 ```
@@ -105,7 +107,7 @@ WM_LIVE_MODE=broken-hash bash tests/live/run.sh --with-window   # окно + о�
 
 | переменная | смысл | по умолчанию |
 |---|---|---|
-| `WM_LIVE_MODE` | `server`, `positive`, `content`, `broken-hash`, `crash-init`, `crash-abort`, `stack-overflow`, `no-fault`, `both` | `server` |
+| `WM_LIVE_MODE` | `server`, `positive`, `content`, `flagship`, `broken-hash`, `crash-init`, `crash-abort`, `stack-overflow`, `no-fault`, `both` | `server` |
 | `JAVA_HOME` | JDK 25 | `/usr/libexec/java_home -v 25` |
 | `WRKMINE` | путь к `wrkmine` (фикстуры собираются им; версия и путь печатаются в шапке прогона) | `../WrkMine/build/wrkmine`, `~/Documents/WrkMine/build/wrkmine`, `PATH` |
 | `WRKMINE_STDLIB` | `stdlib` WrkMine | `../stdlib` рядом с компилятором |
@@ -173,6 +175,19 @@ WM_LIVE_MODE=broken-hash bash tests/live/run.sh --with-window   # окно + о�
 - На компиляторах 1.1.0–1.1.2 рекурсия сворачивалась в цикл: в дизассемблере `b <сам же>`,
   стек не рос, процесс висел вместо падения. Если `stack-overflow` зависает — первым делом
   смотрите версию `wrkmine` в шапке прогона.
+- Режим `flagship` собирает фикстуру из `examples/flagship` с одним патчем на этапе сборки:
+  в `ready()` добавляется `LanternState.light()` и строка `flagship-fixture: фонарь зажжён
+  принудительно (headless)`. Причина: на headless-сервере нет игрока, фонарь некому зажечь пылью,
+  а без горения мод не отправляет кадровый запрос. Сам пример при этом остаётся честным —
+  в окне та же проверка проходит без патча. Патч и маркер видно в логе, спутать с поведением
+  продукта нельзя.
+- Один FAIL в `flagship` — ответ на команду мода (`Wm.submit` + `Wm.takeResult`): мод отправляет
+  `wml.snapshot_tick` (в логе `lantern: тик 20, спрашиваю игру про кадр (запрос 20)`), но java
+  команду не исполняет. Причина на стороне продукта: `EventBus.completeCall`
+  (`java/src/main/java/net/wmloader/runtime/EventBus.java`) требует payload ≥ 16 байт и всегда
+  читает `a`/`b` со смещений 8/16, а команда без аргументов (desc 3, `wml.snapshot_tick`) даёт
+  8-байтовую запись (`native/src/host/api.cpp`, `wml_submit`). Запись молча отбрасывается.
+  Проверка зазеленеет без правок теста, когда это починят.
 - Проверки ищут строки в логе; если поток Java/native переименует свои сообщения, проверки
   надо поправить в `check_log.sh` — там же видно, какое именно сообщение ожидалось.
 - Агент собирается из **копии** `java/` в рабочем каталоге (`<работа>/agent-tree/`), а не в
