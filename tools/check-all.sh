@@ -128,8 +128,10 @@ fi
 # ── 3. Java-часть ──────────────────────────────────────────────────────────
 if [ -x "$root/java/gradlew" ] && { [ -f "$root/java/build.gradle" ] || [ -f "$root/java/build.gradle.kts" ]; }; then
     # Gradle-проект: одна команда собирает и гоняет юнит-тесты; игровые — отдельным таском.
-    if ( cd "$root/java" && ./gradlew --no-daemon --quiet assemble test ) >"$logs/java-gradle.log" 2>&1; then
-        record "java gradle" "ok" "gradlew assemble test (без игровых наборов)"
+    # testFast — быстрые тесты потока java, которым не нужен client.jar; игровые (testGame)
+    # гоняются только локально.
+    if ( cd "$root/java" && ./gradlew --no-daemon --quiet assemble testFast ) >"$logs/java-gradle.log" 2>&1; then
+        record "java gradle" "ok" "gradlew assemble testFast (без client.jar)"
     else
         record "java gradle" "FAIL" "см. ${logs#$root/}/java-gradle.log"
     fi

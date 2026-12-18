@@ -65,6 +65,10 @@ if [ "$with_live" -eq 1 ]; then
     fi
 fi
 
+# Примеры: сколько selftest-ов зелёных (индикатор живого состояния дерева).
+examples_ok=$(awk '/^selftest /{total++; if ($2=="ok") ok++} END{printf "%d из %d", ok, total}' "$log" 2>/dev/null)
+[ -z "$examples_ok" ] || [ "$examples_ok" = "0 из 0" ] && examples_ok="нет строк selftest в прогоне"
+
 # Числа стенда, если свежий TSV есть.
 bench_line="- стенд: нет свежего прогона (tests/bench/run.sh)"
 latest_tsv=$(ls -1t "$root/tests/bench/results"/*.tsv 2>/dev/null | head -1)
@@ -95,6 +99,7 @@ $commits
 
 ## Прочее
 
+- примеров зелёных: $examples_ok
 $live_line
 $bench_line
 

@@ -82,7 +82,7 @@ jobs:
             echo "SKIP: java/ ещё не Gradle-проект (нет build.gradle) — джоба станет обязательной, когда появится"
             exit 0
           fi
-          ./gradlew --no-daemon assemble test -x :gameTest
+          ./gradlew --no-daemon assemble testFast
       - name: игровые тесты только локально
         run: echo "игровые тесты требуют client.jar и в CI не запускаются (см. java/README.md)"
 

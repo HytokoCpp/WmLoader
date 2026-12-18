@@ -15,12 +15,15 @@
 | [`event-guard/`](event-guard/README.md) | приоритет, `@cancel`, изменение поведения | `./examples/event-guard/selftest.sh` |
 | [`world-cmd/`](world-cmd/README.md) | мод спрашивает игру командой и забирает ответ из обратного кольца | `./examples/world-cmd/selftest.sh` |
 | [`self-subscribe/`](self-subscribe/README.md) | мод подписывается на событие сам, через мост ядра | `./examples/self-subscribe/selftest.sh` |
+| [`read-world/`](read-world/README.md) | чтение снимка мира: позиция игрока, время суток | `./examples/read-world/selftest.sh` |
+| [`graceful-exit/`](graceful-exit/README.md) | проверка на старте и тихий уход мода без падения | `./examples/graceful-exit/selftest.sh` |
 
 ## Как устроена проверка
 
 `selftest.sh` каждого примера самодостаточен и делает одно и то же:
 
-1. находит компилятор WrkMine (`WRKMINE_BIN`, иначе `~/Documents/WrkMine/build/wrkmine`);
+1. находит компилятор WrkMine (`WRKMINE_BIN`, иначе `~/Documents/wrk-tags/v1.1.2/bin/wrkmine`,
+   затем рабочее дерево `~/Documents/WrkMine/build/wrkmine`);
 2. собирает нативное ядро в `$TMPDIR/wmlo-examples-core` (один раз, дальше — досборка);
 3. собирает мод: `wrkmine build <пример>/mod --out …`;
 4. кладёт `lib<Mod>.dylib` + `<Mod>.wmMeta` в тестовый `mods/<имя>/`;
@@ -40,6 +43,8 @@
 ./examples/event-guard/selftest.sh
 ./examples/world-cmd/selftest.sh
 ./examples/self-subscribe/selftest.sh
+./examples/read-world/selftest.sh
+./examples/graceful-exit/selftest.sh
 ```
 
 ## Чего в примерах нет
