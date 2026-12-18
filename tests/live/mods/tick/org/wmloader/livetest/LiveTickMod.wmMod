@@ -1,0 +1,25 @@
+pkg org.wmloader.livetest
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Мод живого теста. `on load` печатает строку, которую ищет run.sh: по ней видно,
+// что ядро дошло до wm_init в настоящем клиенте, а не только до dlopen.
+mod LiveTickMod 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.livetest/LiveState as state
+    mount org.wmloader.livetest/LiveTick as tick
+
+    on load activate
+    on unload deactivate
+
+    fun activate() -> void !io {
+        state.reset()
+        note("livetest: wm_init ok")
+    }
+
+    fun deactivate() -> void !io {
+        note("livetest: wm_unload, тиков {state.ticks}")
+    }
+}

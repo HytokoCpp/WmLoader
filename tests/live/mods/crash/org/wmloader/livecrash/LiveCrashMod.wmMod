@@ -1,0 +1,23 @@
+pkg org.wmloader.livecrash
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Отрицательный тест: мод падает внутри wm_init обычным SIGSEGV (запись в нулевой указатель).
+// Игра обязана это пережить: мод отключается с диагностикой, остальные работают.
+mod LiveCrashMod 1.0.0 @game(minecraft, 26.3) @side(both) {
+    on load activate
+    on unload deactivate
+
+    fun activate() -> void !io {
+        note("livecrash: пишу в нулевой указатель из wm_init")
+        val rc = CrashLib.writeTo(0, 1, 8)
+        note("livecrash: не упал, rc={rc}")
+    }
+
+    fun deactivate() -> void !io {
+        note("livecrash: выгружен")
+    }
+}

@@ -1,0 +1,23 @@
+pkg org.wmloader.livetest
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Состояние живого теста: счётчик тиков и порог, по которому пишем в лог.
+class LiveState {
+    var ticks: u32 = 0
+    val heartbeat: u32 = 20
+
+    fun touch() -> u32 {
+        ticks = ticks + 1
+        return ticks
+    }
+
+    fun due() -> bool {
+        return ticks > 0 && ticks % heartbeat == 0
+    }
+
+    fun reset() -> void {
+        ticks = 0
+    }
+}

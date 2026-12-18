@@ -1,0 +1,21 @@
+pkg org.wmloader.livebroken
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Отрицательный тест: корректный мод, у которого после сборки портится .dylib.
+// Ядро обязано отбить его по binary_hash до dlopen, назвав причину в логе.
+mod LiveBrokenMod 1.0.0 @game(minecraft, 26.3) @side(both) {
+    on load activate
+    on unload deactivate
+
+    fun activate() -> void !io {
+        note("livebroken: wm_init ok")
+    }
+
+    fun deactivate() -> void !io {
+        note("livebroken: выгружен")
+    }
+}

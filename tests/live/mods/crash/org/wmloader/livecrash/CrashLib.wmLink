@@ -1,0 +1,10 @@
+pkg org.wmloader.livecrash
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Мост к libc нужен только затем, чтобы честно уронить мод внутри wm_init.
+// `libSystem` — системная библиотека macOS, её символы уже загружены в процесс.
+native CrashLib from "/usr/lib/libSystem.B.dylib" 1.0 @abi(c) {
+    pub fun writeTo(ptr: i64, value: i32, size: i64) -> i64 @native("memset") !io
+}

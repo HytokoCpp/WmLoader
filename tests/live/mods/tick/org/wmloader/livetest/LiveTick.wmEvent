@@ -1,0 +1,22 @@
+pkg org.wmloader.livetest
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Обработчик тика: печатает строки, по которым tests/live/run.sh считает,
+// что события реально доходят до мода (первое событие и каждые 20 тиков).
+event LiveTick on TickData @prio(0) {
+    val state: LiveState
+
+    fun handle(e: TickData) -> void !io {
+        val n = state.touch()
+        if n == 1 {
+            note("livetest: первое событие тика, tick={e.tick}")
+        }
+        if state.due() {
+            note("livetest: тиков {n}, tick={e.tick}")
+        }
+    }
+}

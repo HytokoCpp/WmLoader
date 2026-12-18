@@ -1,0 +1,9 @@
+pkg org.wmloader.liveabort
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Второй вид падения: мод завершает процесс SIGABRT через abort() из libc.
+native AbortLib from "/usr/lib/libSystem.B.dylib" 1.0 @abi(c) {
+    pub fun die() -> void @native("abort") !io
+}

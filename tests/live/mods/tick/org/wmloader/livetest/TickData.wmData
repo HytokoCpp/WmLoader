@@ -1,0 +1,10 @@
+pkg org.wmloader.livetest
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Полезная нагрузка тика — то, что загрузчик кладёт в событие LiveTick.
+struct TickData {
+    pub dt: f32 = 0.0
+    pub tick: u32 = 0
+}

@@ -1,0 +1,23 @@
+pkg org.wmloader.liveabort
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Отрицательный тест: мод зовёт abort() внутри wm_init (SIGABRT). Ядро обязано назвать
+// именно этот сигнал, а не «упал вообще».
+mod LiveAbortMod 1.0.0 @game(minecraft, 26.3) @side(both) {
+    on load activate
+    on unload deactivate
+
+    fun activate() -> void !io {
+        note("liveabort: зову abort() из wm_init")
+        AbortLib.die()
+        note("liveabort: не упал")
+    }
+
+    fun deactivate() -> void !io {
+        note("liveabort: выгружен")
+    }
+}
