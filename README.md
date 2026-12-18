@@ -47,7 +47,9 @@ cmake -G Ninja -S WmLoader -B /tmp/wmlo5-build \
 ```
 
 Без компилятора сборка проходит, а `integration.pipeline` помечается `SKIP` (код 77) —
-конфигурация не падает.
+конфигурация не падает. Если путь к WrkMine на вашей машине постоянный, положите его в
+`cmake/local-paths.cmake` (образец — `cmake/local-paths.cmake.example`; сам файл в `.gitignore`,
+чтобы пути машины не попадали в репозиторий).
 
 ## Хуки репозитория
 
