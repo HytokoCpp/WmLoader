@@ -22,6 +22,8 @@ java/**/build/
 java/.gradle/
 # рабочий каталог запуска клиента/сервера: мир, логи, eula — меняется от каждого запуска
 java/run/
+java/hs_err_pid*.log
+java/logs/
 
 # Ванильные установки Minecraft (tools/fetch-vanilla.sh)
 runtime/
