@@ -31,8 +31,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$wmprofile" ] && [ -n "$minecraft_home" ] && [ -n "$work" ] || usage
-if [ ! -d "$minecraft_home/versions" ]; then
-    echo "SKIP: установленного Minecraft нет ($minecraft_home/versions)"
+# Раскладки две: обычный .minecraft (versions/) и каталог версии (runtime/26.3).
+if [ ! -d "$minecraft_home/versions" ] &&
+   [ ! -f "$minecraft_home/$(basename "$minecraft_home").json" ]; then
+    echo "SKIP: установленного Minecraft нет ($minecraft_home)"
     exit 77
 fi
 if [ -z "$loader_jar" ] || [ ! -f "$loader_jar" ]; then
@@ -40,6 +42,9 @@ if [ -z "$loader_jar" ] || [ ! -f "$loader_jar" ]; then
     exit 77
 fi
 [ -n "$agent_jar" ] && [ -f "$agent_jar" ] || agent_jar="$loader_jar"
+
+# Все ссылки в песочнице делаем от абсолютного пути, иначе они повиснут.
+minecraft_home=$(cd "$minecraft_home" 2>/dev/null && pwd) || minecraft_home="${minecraft_home}"
 
 pass=0
 fail=0

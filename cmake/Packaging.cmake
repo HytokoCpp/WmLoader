@@ -23,6 +23,11 @@ install(FILES "${WMLOADER_JAVA_JAR}"
               "${CMAKE_BINARY_DIR}/java/wmloader-agent.jar"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader" OPTIONAL)
 
+# Профили загрузчика (schema 1) — их ставит `wmprofile install` в <home>/profiles.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/java/profiles/"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/profiles"
+        FILES_MATCHING PATTERN "*.json")
+
 # Пример мода — полезен рядом с дистрибутивом: показывает, как выглядит настоящий мод.
 install(DIRECTORY examples/mod DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/examples")
 install(FILES examples/README.md DESTINATION "${CMAKE_INSTALL_DATADIR}/wmloader/examples")

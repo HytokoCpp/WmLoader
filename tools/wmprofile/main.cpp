@@ -284,6 +284,7 @@ int cmdInstall(int argc, char** argv, int start) {
     wmprofile::InstallOptions options;
     options.minecraftHome = wmprofile::defaultMinecraftHome();
     wmprofile::discoverArtifacts(argv[0], options);
+    options.executablePath = argv[0];
     for (int i = start; i < argc; ++i) {
         const std::string arg = argv[i];
         bool ok = true;
@@ -294,6 +295,7 @@ int cmdInstall(int argc, char** argv, int start) {
         else if (arg == "--agent-jar") options.agentJar = argumentValue(argc, argv, i, arg.c_str(), ok);
         else if (arg == "--native-lib") options.nativeLib = argumentValue(argc, argv, i, arg.c_str(), ok);
         else if (arg == "--mods") options.modsSource = argumentValue(argc, argv, i, arg.c_str(), ok);
+        else if (arg == "--loader-profile") options.loaderProfile = argumentValue(argc, argv, i, arg.c_str(), ok);
         else if (arg == "--java") options.javaPath = argumentValue(argc, argv, i, arg.c_str(), ok);
         else if (arg == "--prism-home") options.prismHome = argumentValue(argc, argv, i, arg.c_str(), ok);
         else if (arg == "--instance") options.instanceName = argumentValue(argc, argv, i, arg.c_str(), ok);

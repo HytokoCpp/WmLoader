@@ -19,6 +19,8 @@ struct InstallOptions {
     std::string agentJar;         // агент для -javaagent
     std::string nativeLib;        // libwmloader.dylib
     std::string modsSource;       // каталог с модами для копирования (необязательно)
+    std::string loaderProfile;    // профиль загрузчика (schema 1); пусто — ищем рядом
+    std::string executablePath;   // путь к wmprofile (для поиска профиля рядом)
     std::string baseVersion;      // версия Minecraft (по умолчанию — самая свежая полная)
     std::string javaPath;
     std::string prismHome;
@@ -41,6 +43,7 @@ struct InstallReport {
     std::vector<InstallStep> steps;
     std::vector<std::string> written;   // абсолютные пути созданных файлов
     std::string profileId;
+    std::string loaderProfileId;
     std::string versionJsonPath;
     int warnings = 0;
     bool ok = false;

@@ -83,7 +83,17 @@ done
 if [ -z "$version" ]; then
     version=$(git -C "$root" describe --tags --always 2>/dev/null || echo "dev")
 fi
-[ -n "$mods" ] && [ ! -d "$mods" ] && die "нет каталога модов: $mods"
+if [ -n "$mods" ] && [ ! -d "$mods" ]; then
+    die "нет каталога модов: $mods"
+fi
+
+# Пустой каталог модов — не поломка: ядро скажет «0 модов», игра запустится.
+mods_dir="$java_dir/run/mods"
+if [ -z "$mods" ] && [ -d "$mods_dir" ] && [ -z "$(find "$mods_dir" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ]; then
+    echo "run-client: модов нет — запускаю без них."
+    echo "            положите мод в ${mods_dir#$root/} или соберите пример:"
+    echo "            WRKMINE_STDLIB=... wrkmine build examples/hello-block/mod --out build/example"
+fi
 
 logs_dir="$java_dir/run/logs"
 mkdir -p "$logs_dir" 2>/dev/null || true

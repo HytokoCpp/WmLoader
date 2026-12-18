@@ -104,6 +104,29 @@ std::vector<std::string> listDirFiles(const std::string& path) {
     return files;
 }
 
+// Профиль загрузчика (schema 1) — не то же самое, что профиль лаунчера: первый читает
+// WmPremain (`-Dwmloader.profile=<id>`), второй нужен лаунчеру. Ищем рядом с бинарником:
+// dist (share/wmloader/profiles), дерево сборки (java/profiles), затем пользовательский путь.
+std::string findLoaderProfile(const std::string& baseId, const std::string& explicitPath,
+                              const std::string& executablePath) {
+    if (!explicitPath.empty()) return isFile(explicitPath) ? explicitPath : std::string();
+    const std::string fileName = "/minecraft-" + baseId + ".json";
+    std::vector<std::string> roots;
+    if (!executablePath.empty()) {
+        const std::string binDir = dirName(executablePath);
+        const std::string prefix = dirName(binDir);
+        roots.push_back(prefix + "/share/wmloader/profiles");
+        roots.push_back(prefix + "/java/profiles");
+        roots.push_back(binDir + "/../java/profiles");
+    }
+    const char* home = std::getenv("HOME");
+    if (home != nullptr) roots.push_back(std::string(home) + "/Documents/wm-loader/WmLoader/java/profiles");
+    for (const std::string& root : roots) {
+        if (isFile(root + fileName)) return root + fileName;
+    }
+    return std::string();
+}
+
 void step(InstallReport& report, const std::string& action, const std::string& target,
           const std::string& detail) {
     InstallStep entry;
@@ -270,6 +293,24 @@ bool installLoader(const InstallOptions& options, InstallReport& report, std::st
     report.profileId = plan.id;
     report.versionJsonPath = result.versionJsonPath;
 
+    // ── профиль загрузчика (schema 1): его читает WmPremain, а не лаунчер ──
+    const std::string loaderProfilePath =
+        findLoaderProfile(baseId, options.loaderProfile, options.executablePath);
+    std::string loaderProfileId = "minecraft-" + baseId;
+    if (!loaderProfilePath.empty()) {
+        const std::string stem = loaderProfilePath.substr(loaderProfilePath.find_last_of('/') + 1);
+        if (stem.size() > 5) loaderProfileId = stem.substr(0, stem.size() - 5);
+        const std::string target = home + "/profiles/" + loaderProfileId + ".json";
+        if (!copyFile(loaderProfilePath, target, error)) return false;
+        report.written.push_back(target);
+        step(report, "copy", target, loaderProfilePath + " (профиль загрузчика, schema 1)");
+    } else {
+        ++report.warnings;
+        step(report, "skip", "профиль загрузчика",
+             "не найден рядом (share/wmloader/profiles или java/profiles) — задайте --loader-profile");
+    }
+    report.loaderProfileId = loaderProfileId;
+
     // ── конфиг загрузчика ──
     const std::string configPath = home + "/wmloader.json";
     if (isFile(configPath) && !options.force) {
@@ -277,7 +318,9 @@ bool installLoader(const InstallOptions& options, InstallReport& report, std::st
         step(report, "skip", configPath, "уже существует (перезапись — с --force)");
     } else {
         Json config = Json::object();
-        config.set("profile", Json::string(plan.id));
+        config.set("profile", Json::string(report.loaderProfileId.empty()
+                                               ? "minecraft-" + baseId
+                                               : report.loaderProfileId));
         config.set("profilesDir", Json::string("profiles"));
         config.set("modsDir", Json::string("mods"));
         config.set("nativeLib", Json::string("lib/libwmloader.dylib"));
@@ -288,14 +331,11 @@ bool installLoader(const InstallOptions& options, InstallReport& report, std::st
         config.set("contentProviders", Json::array());
         if (!writeFile(configPath, config.dump(2), error)) return false;
         report.written.push_back(configPath);
-        step(report, "write", configPath, "profile=" + plan.id);
+        step(report, "write", configPath, "profile=" + loaderProfileId);
     }
 
-    // Копия профиля версии в <home>/profiles — её читает Java-часть по конфигу.
-    const std::string targetProfile = home + "/profiles/" + plan.id + ".json";
-    if (!copyFile(result.versionJsonPath, targetProfile, error)) return false;
-    report.written.push_back(targetProfile);
-    step(report, "copy", targetProfile, result.versionJsonPath);
+    // Лаунчерный профиль нужен лаунчеру, а не агенту: он лежит в <home>/versions/<id>/ и,
+    // при --install, в versions/ установки. В profiles/ его не кладём — там профиль загрузчика.
 
     // ── манифест для --uninstall ──
     // Объединяем с прежним манифестом (повторная установка не должна «терять» уже

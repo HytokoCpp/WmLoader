@@ -32,8 +32,9 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$wmprofile" ] && [ -n "$minecraft_home" ] && [ -n "$work" ] || usage
-if [ ! -d "$minecraft_home/versions" ]; then
-    echo "SKIP: установленного Minecraft нет"
+if [ ! -d "$minecraft_home/versions" ] &&
+   [ ! -f "$minecraft_home/$(basename "$minecraft_home").json" ]; then
+    echo "SKIP: установленного Minecraft нет ($minecraft_home)"
     exit 77
 fi
 if [ -z "$loader_jar" ] || [ ! -f "$loader_jar" ]; then
@@ -41,6 +42,9 @@ if [ -z "$loader_jar" ] || [ ! -f "$loader_jar" ]; then
     exit 77
 fi
 [ -n "$agent_jar" ] && [ -f "$agent_jar" ] || agent_jar="$loader_jar"
+
+# Все ссылки в песочнице делаем от абсолютного пути, иначе они повиснут.
+minecraft_home=$(cd "$minecraft_home" 2>/dev/null && pwd) || minecraft_home="${minecraft_home}"
 
 pass=0
 fail=0
@@ -50,8 +54,15 @@ bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" 2>/dev/null; fail=$((fail + 1)
 sandbox="$work/minecraft"
 home="$work/loader-home"
 rm -rf "$work" && mkdir -p "$sandbox" || exit 1
-ln -s "$minecraft_home/versions" "$sandbox/versions"
-ln -s "$minecraft_home/libraries" "$sandbox/libraries"
+if [ -d "$minecraft_home/versions" ]; then
+    ln -s "$minecraft_home/versions" "$sandbox/versions"
+else
+    # Плоская раскладка runtime/<id>: json и client.jar лежат прямо в каталоге версии.
+    id=$(basename "$minecraft_home")
+    [ -f "$minecraft_home/$id.json" ] && ln -s "$minecraft_home/$id.json" "$sandbox/$id.json"
+    [ -f "$minecraft_home/client.jar" ] && ln -s "$minecraft_home/client.jar" "$sandbox/client.jar"
+fi
+[ -d "$minecraft_home/libraries" ] && ln -s "$minecraft_home/libraries" "$sandbox/libraries"
 [ -d "$minecraft_home/assets" ] && ln -s "$minecraft_home/assets" "$sandbox/assets"
 
 echo "== dry-run ничего не создаёт"
@@ -76,16 +87,28 @@ for expected in wmloader.jar wmloader.json installed.json; do
     if [ -f "$home/$expected" ]; then ok "есть $expected"; else bad "нет $expected"; fi
 done
 profile_count=$(find "$home/profiles" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
-if [ "$profile_count" -ge 1 ]; then ok "профиль версии скопирован в profiles/"; else bad "нет профиля в profiles/"; fi
+if [ "$profile_count" -ge 1 ]; then ok "профиль скопирован в profiles/"; else bad "нет профиля в profiles/"; fi
+loader_profile=$(find "$home/profiles" -name '*.json' 2>/dev/null | head -1)
+if [ -n "$loader_profile" ] && grep -q '"schema": 1' "$loader_profile"; then
+    ok "в profiles/ лежит профиль загрузчика (schema 1), а не лаунчерный"
+else
+    bad "в profiles/ не профиль загрузчика" "$(head -5 "$loader_profile" 2>/dev/null)"
+fi
+profile_line=$(grep '"profile"' "$home/wmloader.json" 2>/dev/null | head -1)
+case "$profile_line" in
+    *'"minecraft-'*) ok "конфиг ссылается на профиль загрузчика ($profile_line)" ;;
+    *) bad "конфиг ссылается не на профиль загрузчика" "${profile_line:-нет строки profile}" ;;
+esac
 if grep -q '"contentProviders"' "$home/wmloader.json" 2>/dev/null; then
     ok "wmloader.json содержит ожидаемые ключи"
 else
     bad "wmloader.json без contentProviders" "$(cat "$home/wmloader.json" 2>/dev/null)"
 fi
-if grep -q 'org.wmloader:wmloader' "$home/profiles"/*.json 2>/dev/null; then
-    ok "в профиле есть наша библиотека"
+launcher_profile=$(find "$home/versions" -name '*.json' 2>/dev/null | head -1)
+if [ -n "$launcher_profile" ] && grep -q 'org.wmloader:wmloader' "$launcher_profile"; then
+    ok "в лаунчерном профиле есть наша библиотека"
 else
-    bad "в профиле нет библиотеки org.wmloader"
+    bad "в лаунчерном профиле нет библиотеки org.wmloader" "${launcher_profile:-нет профиля}"
 fi
 
 echo
