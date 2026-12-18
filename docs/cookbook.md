@@ -369,14 +369,13 @@ event CmdTick on TickPayload @prio(0) {
 
     fun handle(e: TickPayload) -> void !io {
         if pending > 0i64 {
-            val answer = Wm.takeResult(pending)
-            if answer != 0i64 {
-                note("cmd: ответ на запрос {pending}: {answer}")
+            if Wm.takeStatus(pending) != -16i32 {
+                note("cmd: ответ на запрос {pending}: {Wm.takeResult(pending)}")
                 pending = 0i64
             }
         }
         if pending == 0i64 && e.tick % 10u32 == 0u32 {
-            val seq = Wm.submit(3i32, 0i64, 0i64)
+            val seq = Wm.submit(1i32, 20i64, 22i64)
             if seq > 0i32 {
                 pending = seq as i64
             }
@@ -388,16 +387,18 @@ event CmdTick on TickPayload @prio(0) {
 Дескрипторы команд ядра: `1` echo (`a + b`), `2` `snapshot_get(key)`, `3` `snapshot_tick`,
 `4` `mod_count`, `5` `subscriber_count`, `6` `generation`.
 
-Две тонкости, на которых легко обжечься:
+Как читать ответ:
 
-* **ответ забирается один раз.** `takeResult` и `takeStatus` читают один и тот же слот и
-  обнуляют его: если сначала позвать `takeStatus`, `takeResult` вернёт `0`. Забирайте что-то
-  одно;
-* `0` — это и «ответа ещё нет», и «ответ равен нулю». Берите команды с ненулевым ответом
-  (`3` — номер тика, `1` — echo) или судите по `takeStatus`.
+* **`takeStatus(seq)` — peek**, слот не трогает: `0` — ответ есть, `-16` — ответа ещё нет.
+  Звать можно сколько угодно раз;
+* **`takeResult(seq)` забирает** значение и обнуляет слот: после него `takeStatus` даёт `-16`,
+  а `takeResult` — `0`. Порядок в рецепте поэтому такой: сначала статус, потом значение;
+* ответ, значение которого равно нулю (`wml.echo(0, 0)`), отличается от «ответа нет» именно
+  статусом — на `0` от `takeResult` не завязывайтесь.
 
-Проверено: `cmd: ответ на запрос 10: 4242` (desc `3` — номер тика снимка), `status=0`.
-Второй вызов `takeResult` с тем же `seq` даёт `0` — это ожидаемо.
+Проверено: `cmd: ответ на запрос 10: 42` (`wml.echo(20, 22)`), после `takeResult` статус того
+же запроса — `-16`, значение — `0`. Семантика статуса проверена `wml_smoke commands` (18/18):
+`takeStatus` дважды → `0, 0`, затем `takeResult` → значение, затем `-16`/`0`.
 
 **Пока нет:** в игре ответа не будет — `CALL` мода в обратном кольце Java-сторона только
 считает и выбрасывает, `wml_complete` не зовётся. Поэтому `takeResult` будет возвращать `0`
