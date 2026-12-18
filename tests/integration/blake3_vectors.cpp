@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 // Сверка обоих вендоренных BLAKE3 с официальными векторами WrkMine
 // (tests/vectors/blake3-test-vectors.txt: вход длины N — байты (i % 251)).

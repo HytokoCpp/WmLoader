@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 // Генератор фикстур WMTA/2 для проверки строгости парсера (отчёт WMLO-5, §4.5).
 //

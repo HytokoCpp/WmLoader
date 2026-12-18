@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Hytoko_cpp
+     SPDX-License-Identifier: PolyForm-Strict-1.0.0 -->
+
 # Пример мода WmLoader
 
 Мод-пример на WrkMine: обработчик тика, состояние с порогом и запись в лог, плюс блок и предмет,

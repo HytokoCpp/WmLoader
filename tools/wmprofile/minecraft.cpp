@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 #include "minecraft.h"
 
@@ -39,12 +39,6 @@ bool isFile(const std::string& path) {
     return ::stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
 }
 
-std::int64_t fileSize(const std::string& path) {
-    struct stat info {};
-    if (::stat(path.c_str(), &info) != 0) return -1;
-    return static_cast<std::int64_t>(info.st_size);
-}
-
 std::vector<std::string> listDir(const std::string& path) {
     std::vector<std::string> out;
     std::string command = "ls -1 \"" + path + "\" 2>/dev/null";
@@ -70,12 +64,6 @@ std::string runCapture(const std::string& command) {
         ::pclose(pipe);
     }
     return out;
-}
-
-int runQuiet(const std::string& command) {
-    const int status = std::system((command + " >/dev/null 2>&1").c_str());
-    if (status == -1) return -1;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 }  // namespace

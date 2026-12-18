@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
-# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 # Интеграционные тесты WmLoader (отчёт WMLO-5, §4).
 #
@@ -89,3 +89,14 @@ if(EXISTS "${WMLO_BLAKE3_DIR}/blake3.c" AND EXISTS "${WMLO_WRKMINE_BLAKE3_DIR}/b
     message(STATUS "wmloader: векторы BLAKE3 не найдены (${WMLOADER_BLAKE3_VECTORS}) — тест пропущен")
   endif()
 endif()
+
+# T12: генератор профиля запуска — сборка профиля и все проверки P1–P11 без запуска игры.
+add_test(NAME integration.profile
+         COMMAND ${WMLOADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/integration/profile_check.sh
+                 --wmprofile $<TARGET_FILE:wmprofile>
+                 --minecraft-home "$ENV{HOME}/Library/Application Support/minecraft"
+                 --loader-jar "${WMLOADER_JAVA_JAR}"
+                 --agent-jar "${CMAKE_BINARY_DIR}/java/wmloader-agent.jar"
+                 --work "${CMAKE_CURRENT_BINARY_DIR}/profile-work")
+set_tests_properties(integration.profile PROPERTIES
+  LABELS "profile" TIMEOUT 600 SKIP_RETURN_CODE 77)

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 #include "profile.h"
 
@@ -79,18 +79,6 @@ bool mkdirs(const std::string& path) {
     return std::system(("mkdir -p \"" + path + "\"").c_str()) == 0;
 }
 
-std::string trim(const std::string& text) {
-    std::size_t begin = 0;
-    while (begin < text.size() && (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\n')) {
-        ++begin;
-    }
-    std::size_t end = text.size();
-    while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\n')) {
-        --end;
-    }
-    return text.substr(begin, end - begin);
-}
-
 }  // namespace
 
 std::string modeName(Mode mode) {
@@ -136,7 +124,9 @@ bool chooseBaseVersion(const Minecraft& minecraft, const GenerateOptions& option
             newest = info;
             newestId = id;
         }
-        if (info.missingLibraries == 0 && (info.assets.empty() || fileExists(info.assetIndexFile))) {
+        // Полнота версии — это библиотеки. Ресурсы (assets) лаунчер докачает сам, поэтому
+        // их отсутствие не мешает выбрать версию по умолчанию.
+        if (info.missingLibraries == 0) {
             if (baseId.empty() || info.releaseTime > best.releaseTime) {
                 best = info;
                 baseId = id;
@@ -248,6 +238,18 @@ bool planProfile(const GenerateOptions& options, ProfilePlan& plan, std::string&
                        ? static_cast<std::uint64_t>(info.st_size)
                        : 0;
 
+    plan.agentJar = options.agentJar.empty() ? options.loaderJar : options.agentJar;
+    std::string agentSha1;
+    std::string agentError;
+    if (!fileExists(plan.agentJar) || !sha1File(plan.agentJar, agentSha1, agentError)) {
+        error = "не читается jar агента: " + plan.agentJar;
+        return false;
+    }
+    plan.agentSha1 = agentSha1;
+    plan.agentSize = ::stat(plan.agentJar.c_str(), &info) == 0
+                         ? static_cast<std::uint64_t>(info.st_size)
+                         : 0;
+
     plan.id = "wmloader-" + plan.baseId;
     plan.loaderName = "org.wmloader:wmloader:" + options.loaderVersion;
     plan.loaderLibraryPath = "org/wmloader/wmloader/" + options.loaderVersion + "/wmloader-" +
@@ -321,8 +323,8 @@ bool writeProfile(const ProfilePlan& plan, const GenerateOptions& options,
     result.written.push_back(result.versionJsonPath);
 
     // jar для -javaagent живёт рядом с игрой: ${game_directory}/wmloader/wmloader.jar
-    result.gameJarPath = options.outDir + "/game/wmloader/wmloader.jar";
-    if (!copyFile(options.loaderJar, result.gameJarPath, error)) return false;
+    result.gameJarPath = options.outDir + "/wmloader/wmloader.jar";
+    if (!copyFile(plan.agentJar, result.gameJarPath, error)) return false;
     result.written.push_back(result.gameJarPath);
 
     // библиотечная копия нужна режиму B (её лаунчер положит в -cp)
@@ -347,12 +349,12 @@ bool writeProfile(const ProfilePlan& plan, const GenerateOptions& options,
         component.set("order", Json::number(100));
         component.set("type", Json::string("release"));
         component.set("releaseTime", Json::string(plan.base.releaseTime));
-        Json requires = Json::array();
+        Json requiresList = Json::array();   // `requires` — зарезервировано в C++20
         Json requireItem = Json::object();
         requireItem.set("equals", Json::string(plan.baseId));
         requireItem.set("uid", Json::string("net.minecraft"));
-        requires.push(requireItem);
-        component.set("requires", requires);
+        requiresList.push(requireItem);
+        component.set("requires", requiresList);
         if (options.mode == Mode::ClassLoader) {
             component.set("mainClass", Json::string("net.wmloader.bootstrap.WmBootstrap"));
         }
@@ -426,7 +428,7 @@ bool writeProfile(const ProfilePlan& plan, const GenerateOptions& options,
     {
         std::ostringstream script;
         script << "#!/usr/bin/env bash\n"
-               << "# SPDX-License-Identifier: LicenseRef-WmLoader-1.0\n"
+               << "# SPDX-License-Identifier: PolyForm-Strict-1.0.0\n"
                << "# Сгенерировано wmprofile для " << plan.id << " (режим "
                << modeName(options.mode) << ").\n"
                << "# Проверочный запуск без лаунчера: собирает classpath из профиля версии.\n"
@@ -465,7 +467,7 @@ bool writeProfile(const ProfilePlan& plan, const GenerateOptions& options,
         }
         result.written.push_back(targetDir + "/" + plan.id + ".json");
         const std::string gameJar = options.minecraftHome + "/wmloader/wmloader.jar";
-        if (!copyFile(options.loaderJar, gameJar, error)) return false;
+        if (!copyFile(plan.agentJar, gameJar, error)) return false;
         result.written.push_back(gameJar);
         const std::string installedLibrary =
             options.minecraftHome + "/libraries/" + plan.loaderLibraryPath;

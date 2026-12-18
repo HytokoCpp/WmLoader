@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Hytoko_cpp
+     SPDX-License-Identifier: PolyForm-Strict-1.0.0 -->
+
 # tools/
 
 Место для генератора профиля запуска `wmprofile` (M2+, отчёт WMLO-5 §3): поиск установленных

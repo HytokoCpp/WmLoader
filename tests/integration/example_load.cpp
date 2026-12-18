@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 // Пример из examples/mod грузится настоящим ядром: wml_load_all → проверка .wmMeta →
 // dlopen → wm_init, затем wm_unload_all. Ничего игрового не нужно — проверяем, что пример

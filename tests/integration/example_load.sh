@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
-# SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 #
 # Пример из examples/mod собирается компилятором WrkMine и грузится настоящим ядром.
 # Без компилятора — SKIP (77): пример проверяется целиком, а не наполовину.

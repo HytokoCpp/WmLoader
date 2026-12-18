@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 #pragma once
 
@@ -20,7 +20,8 @@ bool parseMode(const std::string& text, Mode& mode);
 struct GenerateOptions {
     std::string minecraftHome;
     std::string baseVersion;          // пусто — выбрать автоматически
-    std::string loaderJar;            // путь к wmloader.jar
+    std::string loaderJar;            // путь к wmloader.jar (ядро, идёт в libraries)
+    std::string agentJar;             // путь к wmloader-agent.jar (нужен режиму A); пусто = loaderJar
     std::string loaderVersion = "1.0.0";
     std::string javaPath;             // пусто — найти по javaVersion.majorVersion
     std::string outDir;               // куда писать профиль
@@ -41,6 +42,9 @@ struct ProfilePlan {
     std::string loaderLibraryPath;    // org/wmloader/wmloader/<version>/wmloader-<version>.jar
     std::string jarSha1;
     std::uint64_t jarSize = 0;
+    std::string agentJar;             // фактический путь агента
+    std::string agentSha1;
+    std::uint64_t agentSize = 0;
     VersionInfo base;
     Json document;
     std::string javaPath;
