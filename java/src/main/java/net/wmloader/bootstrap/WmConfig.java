@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.bootstrap;
 
 import java.io.IOException;
@@ -21,13 +24,20 @@ public record WmConfig(
         String side,
         boolean strict,
         boolean verify,
-        java.util.List<String> contentProviders) {
+        java.util.List<String> contentProviders,
+        java.util.List<EventBinding> events,
+        boolean loadBuild,
+        int pumpBudgetMicros) {
+
+    /** Привязка события из метаданных мода к числовому id, который понимает ядро. */
+    public record EventBinding(int id, String fqn) {
+    }
 
     public static final String DEFAULT_PROFILE = "minecraft-26.3";
 
     public static WmConfig defaults() {
         return new WmConfig(DEFAULT_PROFILE, "profiles", "mods", WmBridge.defaultLibraryName(),
-                "agent", "auto", false, false, java.util.List.of());
+                "agent", "auto", false, false, java.util.List.of(), java.util.List.of(), false, 2000);
     }
 
     public static WmConfig load(Path home) throws IOException {
@@ -43,6 +53,14 @@ public record WmConfig(
                 providers.add(Json.asString(provider));
             }
         }
+        java.util.List<EventBinding> events = new java.util.ArrayList<>();
+        if (root.get("events") != null) {
+            for (Object item : Json.asList(root.get("events"))) {
+                Map<String, Object> binding = Json.asMap(item);
+                events.add(new EventBinding(
+                        Json.asInt(binding.get("id")), Json.asString(binding.get("fqn"))));
+            }
+        }
         return new WmConfig(
                 Json.optString(root, "profile", defaults.profileId),
                 Json.optString(root, "profilesDir", defaults.profilesDir),
@@ -52,7 +70,10 @@ public record WmConfig(
                 Json.optString(root, "side", defaults.side),
                 Json.optBoolean(root, "strict", defaults.strict),
                 Json.optBoolean(root, "verify", defaults.verify),
-                java.util.List.copyOf(providers));
+                java.util.List.copyOf(providers),
+                java.util.List.copyOf(events),
+                Json.optBoolean(root, "loadBuild", defaults.loadBuild),
+                Json.optInt(root, "pumpBudgetMicros", defaults.pumpBudgetMicros));
     }
 
     public Path profileFile(Path home) {

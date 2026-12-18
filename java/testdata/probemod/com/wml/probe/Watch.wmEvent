@@ -1,0 +1,12 @@
+pkg com.wml.probe
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use org.wmloader.api 1.0 -> GameEvent
+
+event Watch on GameEvent @prio(10) {
+    fun handle(e: GameEvent) -> void !io {
+        e.value = e.value + 1
+    }
+}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.transform;
 
 import net.wmloader.profile.InjectKind;
@@ -67,6 +70,8 @@ public final class Injectors {
                 }
             };
             case REDIRECT_CALL -> redirect(delegate, point.redirect());
+            case FIELD_GET -> fieldAccess(delegate, point, false);
+            case FIELD_PUT -> fieldAccess(delegate, point, true);
             default -> throw new UnsupportedOperationException(
                     "тип инъекции " + point.actualKind().jsonName() + " не реализован в этой сборке");
         };
@@ -85,6 +90,89 @@ public final class Injectors {
                 } else {
                     super.visitMethodInsn(opcode, currentOwner, name, descriptor, isInterface);
                 }
+            }
+        };
+    }
+
+    /** Упаковка значения поля по дескриптору: хук принимает Object, примитивы боксятся вручную. */
+    private static void boxField(MethodVisitor visitor, String desc) {
+        String wrapper = switch (desc) {
+            case "I" -> "java/lang/Integer";
+            case "Z" -> "java/lang/Boolean";
+            case "B" -> "java/lang/Byte";
+            case "S" -> "java/lang/Short";
+            case "C" -> "java/lang/Character";
+            case "J" -> "java/lang/Long";
+            case "F" -> "java/lang/Float";
+            case "D" -> "java/lang/Double";
+            default -> null;
+        };
+        if (wrapper == null) {
+            return;
+        }
+        visitor.visitMethodInsn(Opcodes.INVOKESTATIC, wrapper, "valueOf",
+                "(" + desc + ")L" + wrapper + ";", false);
+    }
+
+    /** push индекса точки без создания адаптера: ICONST/BIPUSH/SIPUSH/LDC. */
+    private static void pushInt(MethodVisitor visitor, int value) {
+        if (value >= -1 && value <= 5) {
+            visitor.visitInsn(Opcodes.ICONST_0 + value);
+        } else if (value >= Byte.MIN_VALUE && value <= Byte.MAX_VALUE) {
+            visitor.visitIntInsn(Opcodes.BIPUSH, value);
+        } else if (value >= Short.MIN_VALUE && value <= Short.MAX_VALUE) {
+            visitor.visitIntInsn(Opcodes.SIPUSH, value);
+        } else {
+            visitor.visitLdcInsn(value);
+        }
+    }
+
+    /**
+     * Доступ к полю. Стек до инструкции: {@code [owner]} для get и {@code [owner, value]} для put;
+     * оба значения категории 1 (для категории 2 — явный отказ при трансформации).
+     * После хука исходная инструкция выполняется как обычно (наблюдение, не подмена).
+     */
+    private static MethodVisitor fieldAccess(MethodVisitor delegate, ResolvedPoint point, boolean put) {
+        String owner = point.candidate().className().replace('.', '/');
+        String name = point.methodName();
+        String desc = point.actualDesc();
+        int index = point.index();
+        return new MethodVisitor(Opcodes.ASM9, delegate) {
+            @Override
+            public void visitFieldInsn(int opcode, String currentOwner, String fieldName, String fieldDesc) {
+                boolean match = opcode == (put ? Opcodes.PUTFIELD : Opcodes.GETFIELD)
+                        && currentOwner.equals(owner)
+                        && fieldName.equals(name)
+                        && fieldDesc.equals(desc);
+                if (!match) {
+                    super.visitFieldInsn(opcode, currentOwner, fieldName, fieldDesc);
+                    return;
+                }
+                if (Type.getType(fieldDesc).getSize() != 1) {
+                    throw new IllegalStateException("field-" + (put ? "put" : "get")
+                            + " не поддерживает поле категории 2: " + fieldName + " " + fieldDesc);
+                }
+                if (put) {
+                    // [o, v] -> dup2 -> [o, v, o, v] -> push idx -> dup_x2 -> pop -> (idx, o, v)
+                    // хук снимает (idx, o, v), исходная пара [o, v] остаётся для PUTFIELD
+                    visitInsn(Opcodes.DUP2);
+                    pushInt(this, index);
+                    visitInsn(Opcodes.DUP_X2);
+                    visitInsn(Opcodes.POP);
+                    boxField(this, desc);
+                    visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "fieldSet",
+                            "(ILjava/lang/Object;Ljava/lang/Object;)V", false);
+                } else {
+                    // [o] -> dup -> [o, o] -> push idx -> swap -> (idx, o) -> хук -> снять результат
+                    // оставляем ровно один [o], чтобы GETFIELD сработал как раньше
+                    visitInsn(Opcodes.DUP);
+                    pushInt(this, index);
+                    visitInsn(Opcodes.SWAP);
+                    visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "fieldGet",
+                            "(ILjava/lang/Object;)Ljava/lang/Object;", false);
+                    visitInsn(Opcodes.POP);
+                }
+                super.visitFieldInsn(opcode, currentOwner, fieldName, fieldDesc);
             }
         };
     }

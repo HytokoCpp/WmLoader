@@ -1,103 +1,539 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.bridge;
 
-import java.io.File;
-import java.io.IOException;
 import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.VarHandle;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
 /**
- * Мост Java → нативное ядро (колония WMLO-3).
+ * Мост Java → нативное ядро. Прототипы и коды возврата взяты из
+ * {@code native/include/wmloader/wml_api.h} (WML_ABI_VERSION = 2), а не из описаний.
  *
- * В M1 мост только загружает библиотеку ядра и подтверждает наличие символов: сигнатуры C-API
- * приходят из {@code native/include/wmloader/wml_api.h}, и до их публикации создавать
- * {@code downcallHandle} с угаданными дескрипторами нельзя — ошибка дескриптора это не
- * «не работает», а падение процесса. Поэтому вызовы появятся в M2, а сейчас проверяется
- * готовность: имена из {@link #REQUIRED_SYMBOLS}, найденные через {@code SymbolLookup}.
+ * Правила, которые здесь соблюдаются:
+ * - ABI-версия сверяется при открытии; при расхождении мост не открывается вовсе;
+ * - {@code wml_publish} и {@code wml_ring_stats} вызываются с {@code Linker.Option.critical},
+ *   {@code wml_pump} — нет (внутри исполняется код мода: аллокации и мьютекс арены строк);
+ * - никаких блокирующих вызовов с игрового потока: публикация возвращает
+ *   {@code WML_ERR_BACKPRESSURE} и учитывается, а не ждёт.
  */
 public final class WmBridge implements AutoCloseable {
 
     private static final Logger LOG = Logger.getLogger("WmLoader");
 
-    /** Имена символов ядра. Единственное место, которое правится при появлении wml_api.h. */
-    public static final String[] REQUIRED_SYMBOLS = {
-        "wml_api_version", "wml_ring_create", "wml_load_all", "wml_pump", "wml_shutdown"
+    /** Совпадает с WML_ABI_VERSION в заголовке. */
+    public static final int ABI_VERSION = 2;
+
+    /** Коды возврата (wml_api.h). */
+    public static final int OK = 0;
+    public static final int ERR_BACKPRESSURE = -2;
+    public static final int ERR_NO_RING = -8;
+    public static final int ERR_STATE = -16;
+
+    /** Флаги wml_load_all. */
+    public static final int LOAD_VERIFY = 0x1;
+    public static final int LOAD_BUILD = 0x2;
+
+    /** Виды записей кольца. */
+    public static final int KIND_HELLO = 0x0001;
+    public static final int KIND_CALL = 0x0002;
+    public static final int KIND_EVENT = 0x0003;
+    public static final int KIND_TICK = 0x0004;
+    public static final int KIND_LOG = 0x0005;
+    public static final int KIND_SHUTDOWN = 0x0006;
+
+    /** Статусы мода (wml_api.h). */
+    public static final int MOD_LOADED = 0;
+    public static final int MOD_SKIPPED = 1;
+    public static final int MOD_FAILED = 2;
+    public static final int MOD_UNLOADED = 3;
+
+    /** Обязательные символы: без них мост не имеет смысла. */
+    private static final String[] REQUIRED = {
+        "wml_abi_version", "wml_build_id", "wml_last_error",
+        "wml_ring_create", "wml_ring_destroy", "wml_ring_layout", "wml_ring_stats",
+        "wml_publish", "wml_pump", "wml_barrier",
+        "wml_load_all", "wml_mod_count", "wml_mod_get", "wml_unload_all",
+        "wml_poll", "wml_bind_event", "wml_dispatch", "wml_shutdown"
     };
+
+    /** wml_mod_info из заголовка, pack(8). Проверяется тестом на равенство 912. */
+    public static final MemoryLayout MOD_INFO = MemoryLayout.structLayout(
+                    ValueLayout.JAVA_INT.withName("index"),
+                    ValueLayout.JAVA_INT.withName("status"),
+                    ValueLayout.JAVA_INT.withName("type_count"),
+                    ValueLayout.JAVA_INT.withName("func_count"),
+                    ValueLayout.JAVA_INT.withName("event_count"),
+                    ValueLayout.JAVA_INT.withName("from_source"),
+                    ValueLayout.JAVA_INT.withName("call_abi"),
+                    ValueLayout.JAVA_INT.withName("meta_format"),
+                    ValueLayout.JAVA_LONG.withName("build_ms"),
+                    MemoryLayout.sequenceLayout(160, ValueLayout.JAVA_BYTE).withName("package_name"),
+                    MemoryLayout.sequenceLayout(64, ValueLayout.JAVA_BYTE).withName("version"),
+                    MemoryLayout.sequenceLayout(64, ValueLayout.JAVA_BYTE).withName("mod_name"),
+                    MemoryLayout.sequenceLayout(192, ValueLayout.JAVA_BYTE).withName("library"),
+                    MemoryLayout.sequenceLayout(65, ValueLayout.JAVA_BYTE).withName("abi_hash"),
+                    MemoryLayout.sequenceLayout(65, ValueLayout.JAVA_BYTE).withName("binary_hash"),
+                    MemoryLayout.sequenceLayout(256, ValueLayout.JAVA_BYTE).withName("reason"))
+            .withName("wml_mod_info");
+
+    private static final long O_INDEX = offset("index");
+    private static final long O_STATUS = offset("status");
+    private static final long O_TYPE_COUNT = offset("type_count");
+    private static final long O_FUNC_COUNT = offset("func_count");
+    private static final long O_EVENT_COUNT = offset("event_count");
+    private static final long O_FROM_SOURCE = offset("from_source");
+    private static final long O_CALL_ABI = offset("call_abi");
+    private static final long O_META_FORMAT = offset("meta_format");
+    private static final long O_BUILD_MS = offset("build_ms");
+    private static final long O_PACKAGE = offset("package_name");
+    private static final long O_VERSION = offset("version");
+    private static final long O_MOD_NAME = offset("mod_name");
+    private static final long O_LIBRARY = offset("library");
+    private static final long O_ABI_HASH = offset("abi_hash");
+    private static final long O_BINARY_HASH = offset("binary_hash");
+    private static final long O_REASON = offset("reason");
+
+    private static final VarHandle INT = ValueLayout.JAVA_INT.varHandle();
+    private static final VarHandle LONG = ValueLayout.JAVA_LONG.varHandle();
 
     private final Path library;
     private final Arena arena;
-    private final SymbolLookup lookup;
     private final Map<String, MemorySegment> symbols;
+    private final MethodHandle abiVersion;
+    private final MethodHandle buildId;
+    private final MethodHandle lastError;
+    private final MethodHandle ringCreate;
+    private final MethodHandle ringDestroy;
+    private final MethodHandle ringLayout;
+    private final MethodHandle ringStats;
+    private final MethodHandle publish;
+    private final MethodHandle pump;
+    private final MethodHandle barrier;
+    private final MethodHandle loadAll;
+    private final MethodHandle modCount;
+    private final MethodHandle modGet;
+    private final MethodHandle unloadAll;
+    private final MethodHandle poll;
+    private final MethodHandle bindEvent;
+    private final MethodHandle dispatch;
+    private final MethodHandle shutdownFn;
 
-    private WmBridge(Path library, Arena arena, SymbolLookup lookup, Map<String, MemorySegment> symbols) {
+    private final MemorySegment scratch;
+    private final long scratchHead;
+    private final AtomicLong published = new AtomicLong();
+    private final AtomicLong backpressure = new AtomicLong();
+    private volatile RingLayout layout;
+    private volatile MemorySegment ringBlock;
+    private volatile long ringAddress;
+    private volatile int abiVersionSeen = -1;
+
+    private WmBridge(Path library, Arena arena, Map<String, MemorySegment> symbols) {
         this.library = library;
         this.arena = arena;
-        this.lookup = lookup;
         this.symbols = symbols;
+        Linker linker = Linker.nativeLinker();
+        Linker.Option critical = Linker.Option.critical(true);
+
+        this.abiVersion = handle(linker, "wml_abi_version", FunctionDescriptor.of(ValueLayout.JAVA_INT));
+        this.buildId = handle(linker, "wml_build_id", FunctionDescriptor.of(ValueLayout.ADDRESS));
+        this.lastError = handle(linker, "wml_last_error", FunctionDescriptor.of(ValueLayout.ADDRESS));
+        this.ringCreate = handle(linker, "wml_ring_create",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        this.ringDestroy = handle(linker, "wml_ring_destroy", FunctionDescriptor.of(ValueLayout.JAVA_INT));
+        this.ringLayout = handle(linker, "wml_ring_layout",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        this.ringStats = handle(linker, "wml_ring_stats",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT), critical);
+        this.publish = handle(linker, "wml_publish",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+                        ValueLayout.JAVA_INT, ValueLayout.ADDRESS), critical);
+        this.pump = handle(linker, "wml_pump",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS));
+        this.barrier = handle(linker, "wml_barrier", FunctionDescriptor.of(ValueLayout.JAVA_INT));
+        this.loadAll = handle(linker, "wml_load_all",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        this.modCount = handle(linker, "wml_mod_count", FunctionDescriptor.of(ValueLayout.JAVA_INT));
+        this.modGet = handle(linker, "wml_mod_get",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        this.unloadAll = handle(linker, "wml_unload_all", FunctionDescriptor.of(ValueLayout.JAVA_INT));
+        this.poll = handle(linker, "wml_poll",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                        ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        this.bindEvent = handle(linker, "wml_bind_event",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        this.dispatch = handle(linker, "wml_dispatch",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        this.shutdownFn = handle(linker, "wml_shutdown", FunctionDescriptor.ofVoid());
+
+        this.scratch = arena.allocate(64 * 1024, 8);
+        this.scratchHead = 0;
+    }
+
+    private MethodHandle handle(Linker linker, String name, FunctionDescriptor descriptor, Linker.Option... options) {
+        MemorySegment symbol = symbols.get(name);
+        if (symbol == null) {
+            return null;
+        }
+        return linker.downcallHandle(symbol, descriptor, options);
+    }
+
+    private static long offset(String name) {
+        return MOD_INFO.byteOffset(MemoryLayout.PathElement.groupElement(name));
     }
 
     /**
-     * Загружает библиотеку ядра через {@link System#load}: штатный учёт загрузчика не даст
-     * загрузить одну и ту же библиотеку дважды (в отличие от {@code SymbolLookup.libraryLookup}).
+     * Загружает библиотеку ядра и сверяет ABI. {@code System.load} — чтобы одна и та же
+     * библиотека не оказалась загруженной дважды (в отличие от {@code SymbolLookup.libraryLookup}).
      */
-    public static WmBridge open(Path dylib) throws IOException {
+    public static WmBridge open(Path dylib) throws java.io.IOException {
         Path absolute = dylib.toAbsolutePath();
         if (!absolute.toFile().isFile()) {
-            throw new IOException("библиотека ядра не найдена: " + absolute);
+            throw new java.io.IOException("библиотека ядра не найдена: " + absolute);
         }
-        System.load(absolute.toString());
+        try {
+            System.load(absolute.toString());
+        } catch (UnsatisfiedLinkError e) {
+            throw new java.io.IOException("ядро не загрузилось (" + absolute + "): " + e.getMessage(), e);
+        }
         Arena arena = Arena.ofShared();
         SymbolLookup lookup = SymbolLookup.loaderLookup();
         Map<String, MemorySegment> found = new LinkedHashMap<>();
-        for (String symbol : REQUIRED_SYMBOLS) {
+        List<String> missing = new ArrayList<>();
+        for (String symbol : REQUIRED) {
             Optional<MemorySegment> address = lookup.find(symbol);
-            address.ifPresent(segment -> found.put(symbol, segment));
-        }
-        WmBridge bridge = new WmBridge(absolute, arena, lookup, found);
-        if (found.size() != REQUIRED_SYMBOLS.length) {
-            StringBuilder missing = new StringBuilder();
-            for (String symbol : REQUIRED_SYMBOLS) {
-                if (!found.containsKey(symbol)) {
-                    missing.append(missing.length() == 0 ? "" : ", ").append(symbol);
-                }
+            if (address.isPresent()) {
+                found.put(symbol, address.get());
+            } else {
+                missing.add(symbol);
             }
-            LOG.warning("в " + absolute.getFileName() + " отсутствуют символы: " + missing
-                    + " — мост остаётся в режиме проверки, события в натив не уходят");
+        }
+        if (!missing.isEmpty()) {
+            arena.close();
+            throw new java.io.IOException("в " + absolute.getFileName() + " нет символов: " + missing
+                    + " — ядро и java-часть разной сборки");
+        }
+        WmBridge bridge = new WmBridge(absolute, arena, found);
+        int abi = bridge.abi();
+        if (abi != ABI_VERSION) {
+            arena.close();
+            throw new java.io.IOException("ABI ядра " + abi + ", java-сторона ждёт " + ABI_VERSION
+                    + " — ядро и java-часть разной сборки");
         }
         return bridge;
     }
 
-    public boolean has(String symbol) {
-        return symbols.containsKey(symbol);
+    public int abi() {
+        if (abiVersionSeen < 0) {
+            try {
+                abiVersionSeen = (int) abiVersion.invokeExact();
+            } catch (Throwable t) {
+                throw new IllegalStateException("wml_abi_version не вызвалась: " + t, t);
+            }
+        }
+        return abiVersionSeen;
     }
 
-    public Optional<MemorySegment> address(String symbol) {
-        return Optional.ofNullable(symbols.get(symbol));
+    public String buildId() {
+        try {
+            return string((MemorySegment) buildId.invokeExact(), 64);
+        } catch (Throwable t) {
+            return "?";
+        }
     }
 
-    public SymbolLookup lookup() {
-        return lookup;
+    public String lastErrorText() {
+        try {
+            return string((MemorySegment) lastError.invokeExact(), 4096);
+        } catch (Throwable t) {
+            return "(нет текста: " + t + ")";
+        }
     }
 
-    public Arena arena() {
-        return arena;
+    private static String string(MemorySegment address, long max) {
+        if (address == null || address.address() == 0) {
+            return "";
+        }
+        return address.reinterpret(max).getString(0);
     }
 
-    public Path library() {
-        return library;
+    // ── кольцо ──────────────────────────────────────────────────────────────
+
+    /** Создаёт кольцо и читает раскладку от ядра; {@code requestedBytes <= 0} — умолчание ядра. */
+    public RingLayout createRing(long requestedBytes) {
+        MemorySegment outAddress = arena.allocate(8, 8);
+        MemorySegment outBytes = arena.allocate(8, 8);
+        int status = callInt(ringCreate, requestedBytes, outAddress, outBytes);
+        if (status != OK) {
+            throw new IllegalStateException("wml_ring_create: " + status + " (" + lastErrorText() + ")");
+        }
+        long address = (long) LONG.get(outAddress, 0L);
+        long total = (long) LONG.get(outBytes, 0L);
+        MemorySegment block = MemorySegment.ofAddress(address).reinterpret(total);
+        MemorySegment words = arena.allocate(8L * RingLayout.WORDS, 8);
+        int layoutStatus = callInt(ringLayout, words, RingLayout.WORDS);
+        if (layoutStatus != OK) {
+            throw new IllegalStateException("wml_ring_layout: " + layoutStatus + " (" + lastErrorText() + ")");
+        }
+        long[] values = new long[RingLayout.WORDS];
+        for (int i = 0; i < RingLayout.WORDS; i++) {
+            values[i] = (long) LONG.get(words, i * 8L);
+        }
+        RingLayout parsed = RingLayout.fromWords(values);
+        this.ringBlock = block;
+        this.ringAddress = address;
+        this.layout = parsed;
+        LOG.info("кольцо ядра: адрес 0x" + Long.toHexString(address) + ", " + total + " байт, " + parsed.describe());
+        return parsed;
+    }
+
+    public boolean hasRing() {
+        return ringBlock != null;
+    }
+
+    public RingLayout layout() {
+        return layout;
+    }
+
+    public MemorySegment ringBlock() {
+        return ringBlock;
+    }
+
+    public long ringAddress() {
+        return ringAddress;
+    }
+
+    /** Статистика кольца: 8 значений, порядок из заголовка. */
+    public long[] ringStats() {
+        MemorySegment words = arena.allocate(64, 8);
+        int status;
+        try {
+            status = (int) ringStats.invokeExact(words, 8);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_ring_stats: " + t, t);
+        }
+        if (status != OK) {
+            throw new IllegalStateException("wml_ring_stats: " + status + " (" + lastErrorText() + ")");
+        }
+        long[] values = new long[8];
+        for (int i = 0; i < 8; i++) {
+            values[i] = (long) LONG.get(words, i * 8L);
+        }
+        return values;
+    }
+
+    /** Публикация записи: единственный «горячий» вызов, допустимый с critical. */
+    public int publish(int kind, byte[] payload, int length) {
+        RingLayout current = layout;
+        if (current != null && length > current.maxRecord()) {
+            // заранее локально: не гоняем в натив заведомо обречённую запись
+            return -7;
+        }
+        if (length > scratch.byteSize()) {
+            return -7;
+        }
+        MemorySegment buffer = scratch.asSlice(scratchHead, Math.max(length, 0));
+        if (length > 0) {
+            MemorySegment.copy(payload, 0, buffer, ValueLayout.JAVA_BYTE, 0L, length);
+        }
+        MemorySegment outSeq = arena.allocate(8, 8);
+        int status;
+        try {
+            status = (int) publish.invokeExact(kind, buffer, length, outSeq);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_publish: " + t, t);
+        }
+        if (status == OK) {
+            published.incrementAndGet();
+        } else if (status == ERR_BACKPRESSURE) {
+            backpressure.incrementAndGet();
+        }
+        return status;
+    }
+
+    /** Обрабатывает J2N с игрового потока. Не critical: внутри код мода. */
+    public long pump(long budgetMicros) {
+        MemorySegment outRecords = arena.allocate(8, 8);
+        int status;
+        try {
+            status = (int) pump.invokeExact(budgetMicros, outRecords);
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_pump: " + t, t);
+        }
+        if (status != OK) {
+            LOG.fine(() -> "wml_pump: " + status + " (" + lastErrorText() + ")");
+            return 0;
+        }
+        return (long) LONG.get(outRecords, 0L);
+    }
+
+    public int barrier() {
+        try {
+            return (int) barrier.invokeExact();
+        } catch (Throwable t) {
+            throw new IllegalStateException("wml_barrier: " + t, t);
+        }
+    }
+
+    /** Одна запись, прочитанная из N2J. */
+    public record Reply(int kind, byte[] payload, long seq) {
+    }
+
+    /** Читает запись из обратного кольца; {@code null} — записей нет. */
+    public Reply takeReply() {
+        MemorySegment outKind = arena.allocate(4, 4);
+        MemorySegment outLen = arena.allocate(4, 4);
+        MemorySegment outSeq = arena.allocate(8, 8);
+        int captured = layout == null ? 1024 : Math.max(layout.maxRecord(), 64);
+        MemorySegment buffer = arena.allocate(captured, 8);
+        int status = callInt(poll, outKind, buffer, captured, outLen, outSeq);
+        if (status != OK) {
+            return null;
+        }
+        int kind = (int) INT.get(outKind, 0L);
+        int length = (int) INT.get(outLen, 0L);
+        long seq = (long) LONG.get(outSeq, 0L);
+        byte[] payload = new byte[Math.max(0, Math.min(length, captured))];
+        if (payload.length > 0) {
+            MemorySegment.copy(buffer, 0L, MemorySegment.ofArray(payload), 0L, payload.length);
+        }
+        return new Reply(kind, payload, seq);
+    }
+
+    public int ringDestroy() {
+        return callInt(ringDestroy);
+    }
+
+    // ── моды ────────────────────────────────────────────────────────────────
+
+    public int loadAll(Path modsDir, int flags) {
+        MemorySegment path = arena.allocateFrom(modsDir.toAbsolutePath().toString());
+        return callInt(loadAll, path, MemorySegment.NULL, flags);
+    }
+
+    public int unloadAll() {
+        return callInt(unloadAll);
+    }
+
+    public int modCount() {
+        return callInt(modCount);
+    }
+
+    public record ModInfo(
+            int index,
+            int status,
+            int typeCount,
+            int funcCount,
+            int eventCount,
+            int fromSource,
+            int callAbi,
+            int metaFormat,
+            long buildMs,
+            String packageName,
+            String version,
+            String modName,
+            String library,
+            String abiHash,
+            String binaryHash,
+            String reason) {
+
+        public String statusText() {
+            return switch (status) {
+                case MOD_LOADED -> "loaded";
+                case MOD_SKIPPED -> "skipped";
+                case MOD_FAILED -> "failed";
+                case MOD_UNLOADED -> "unloaded";
+                default -> "status=" + status;
+            };
+        }
+    }
+
+    public List<ModInfo> mods() {
+        List<ModInfo> result = new ArrayList<>();
+        int count = modCount();
+        for (int i = 0; i < count; i++) {
+            MemorySegment info = arena.allocate(MOD_INFO);
+            int status = callInt(modGet, i, info);
+            if (status != OK) {
+                LOG.warning("wml_mod_get(" + i + "): " + status + " (" + lastErrorText() + ")");
+                continue;
+            }
+            result.add(new ModInfo(
+                    (int) INT.get(info, O_INDEX),
+                    (int) INT.get(info, O_STATUS),
+                    (int) INT.get(info, O_TYPE_COUNT),
+                    (int) INT.get(info, O_FUNC_COUNT),
+                    (int) INT.get(info, O_EVENT_COUNT),
+                    (int) INT.get(info, O_FROM_SOURCE),
+                    (int) INT.get(info, O_CALL_ABI),
+                    (int) INT.get(info, O_META_FORMAT),
+                    (long) LONG.get(info, O_BUILD_MS),
+                    info.getString(O_PACKAGE),
+                    info.getString(O_VERSION),
+                    info.getString(O_MOD_NAME),
+                    info.getString(O_LIBRARY),
+                    info.getString(O_ABI_HASH),
+                    info.getString(O_BINARY_HASH),
+                    info.getString(O_REASON)));
+        }
+        return result;
+    }
+
+    // ── события ─────────────────────────────────────────────────────────────
+
+    public int bindEvent(int eventId, String eventFqn) {
+        MemorySegment name = arena.allocateFrom(eventFqn);
+        return callInt(bindEvent, eventId, name);
+    }
+
+    public int dispatch(int eventId, long eventPointer) {
+        MemorySegment outCancelled = arena.allocate(4, 4);
+        MemorySegment pointer = eventPointer == 0
+                ? MemorySegment.NULL
+                : MemorySegment.ofAddress(eventPointer);
+        return callInt(dispatch, eventId, pointer, outCancelled);
+    }
+
+    // ── завершение ──────────────────────────────────────────────────────────
+
+    public void shutdown() {
+        try {
+            shutdownFn.invokeExact();
+        } catch (Throwable t) {
+            LOG.warning("wml_shutdown: " + t);
+        }
+        ringBlock = null;
     }
 
     public String describe() {
-        return library.getFileName() + " (" + symbols.size() + "/" + REQUIRED_SYMBOLS.length + " символов)";
+        return library.getFileName() + " abi " + abi() + " build " + buildId()
+                + ", публикаций " + published.get() + ", отказов по backpressure " + backpressure.get();
     }
 
-    /** Имя библиотеки ядра для профиля запуска: {@code libwmloader.dylib} / {@code .so} / {@code .dll}. */
+    public long published() {
+        return published.get();
+    }
+
+    public long backpressured() {
+        return backpressure.get();
+    }
+
+    /** Имя библиотеки ядра для конфигурации: {@code libwmloader.dylib} / {@code .so} / {@code .dll}. */
     public static String defaultLibraryName() {
         String os = System.getProperty("os.name", "").toLowerCase();
         if (os.contains("mac")) {
@@ -119,8 +555,22 @@ public final class WmBridge implements AutoCloseable {
         arena.close();
     }
 
-    @Override
-    public String toString() {
-        return "WmBridge[" + new File(library.toString()).getName() + "]";
+    private int callInt(MethodHandle handle) {
+        if (handle == null) {
+            return ERR_NO_RING;
+        }
+        try {
+            return (int) handle.invokeExact();
+        } catch (Throwable t) {
+            throw new IllegalStateException("нативный вызов не удался: " + t, t);
+        }
+    }
+
+    private int callInt(MethodHandle handle, Object... args) {
+        try {
+            return (int) handle.invokeWithArguments(args);
+        } catch (Throwable t) {
+            throw new IllegalStateException("нативный вызов не удался: " + t, t);
+        }
     }
 }

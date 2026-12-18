@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.profile;
 
 import java.io.IOException;
@@ -20,6 +23,7 @@ public final class JarClassSource implements ClassSource {
     private final Path jar;
     private final ZipFile zip;
     private final Map<String, List<String[]>> methodCache = new HashMap<>();
+    private final Map<String, List<String[]>> fieldCache = new HashMap<>();
 
     public JarClassSource(Path jar) throws IOException {
         this.jar = jar;
@@ -57,6 +61,33 @@ public final class JarClassSource implements ClassSource {
         }
         List<String[]> result = List.copyOf(methods);
         methodCache.put(className, result);
+        return result;
+    }
+
+    @Override
+    public List<String[]> fields(String className) {
+        List<String[]> cached = fieldCache.get(className);
+        if (cached != null) {
+            return cached;
+        }
+        List<String[]> fields = new ArrayList<>();
+        ZipEntry entry = zip.getEntry(entryName(className));
+        if (entry != null) {
+            try (InputStream in = zip.getInputStream(entry)) {
+                new ClassReader(in.readAllBytes()).accept(new ClassVisitor(Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.FieldVisitor visitField(
+                            int access, String name, String descriptor, String signature, Object value) {
+                        fields.add(new String[] {name, descriptor});
+                        return null;
+                    }
+                }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            } catch (IOException e) {
+                throw new IllegalStateException("не прочитан класс " + className + " из " + jar, e);
+            }
+        }
+        List<String[]> result = List.copyOf(fields);
+        fieldCache.put(className, result);
         return result;
     }
 

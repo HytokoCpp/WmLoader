@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.test;
 
 import java.nio.file.Path;
@@ -67,7 +70,7 @@ public final class TransformSmokeTest {
             int expectedPoints = all.size();
             TestSupport.check(points >= expectedPoints,
                     "вызовов-хуков не меньше числа точек (" + points + " >= " + expectedPoints + ")");
-            TestSupport.checkEquals(index.methodCount(), methodsWithHooks,
+            TestSupport.checkEquals(index.methodTargets(), methodsWithHooks,
                     "каждый целевой метод получил хотя бы один хук");
             TestSupport.check(classes > 0, "трансформировано классов: " + classes);
 

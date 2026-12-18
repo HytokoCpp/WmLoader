@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.profile;
 
 import java.util.ArrayList;
@@ -108,11 +111,22 @@ public final class Json {
         return new IllegalArgumentException(message + " (позиция " + pos + ")");
     }
 
+    /**
+     * Пробелы и комментарии. Профили и конфиги лежат в репозитории, где приняты
+     * SPDX-заголовки в начале файла, поэтому {@code //} и {@code /* *}{@code /} допускаются.
+     */
     private void skipWhitespace() {
         while (pos < text.length()) {
             char c = text.charAt(pos);
             if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
                 pos++;
+            } else if (c == '/' && pos + 1 < text.length() && text.charAt(pos + 1) == '/') {
+                while (pos < text.length() && text.charAt(pos) != '\n') {
+                    pos++;
+                }
+            } else if (c == '/' && pos + 1 < text.length() && text.charAt(pos + 1) == '*') {
+                int end = text.indexOf("*/", pos + 2);
+                pos = end < 0 ? text.length() : end + 2;
             } else {
                 return;
             }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.runtime;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -20,6 +23,8 @@ public final class Hooks {
     private static final AtomicLong EXITS = new AtomicLong();
     private static final AtomicLongArray EXITS_PER_POINT = new AtomicLongArray(256);
     private static final AtomicLong WRAPPED = new AtomicLong();
+    private static final AtomicLong FIELD_GETS = new AtomicLong();
+    private static final AtomicLong FIELD_SETS = new AtomicLong();
     private static volatile boolean trace;
     private static volatile EventSink sink;
 
@@ -36,6 +41,14 @@ public final class Hooks {
         /** Вернуть подменённое значение или то же самое. */
         default Object onWrap(int pointIndex, Object value) {
             return value;
+        }
+
+        /** Прочитанное поле; вернуть ненулевое, чтобы подменить значение. */
+        default Object onFieldGet(int pointIndex, Object owner) {
+            return null;
+        }
+
+        default void onFieldSet(int pointIndex, Object owner, Object value) {
         }
     }
 
@@ -101,6 +114,38 @@ public final class Hooks {
      */
     public static void beforeBootstrapFreeze() {
         net.wmloader.registry.RegistryBridge.runForBootstrap();
+    }
+
+    /** Чтение поля: значение возвращается без изменений, если приёмник не установлен. */
+    public static Object fieldGet(int pointIndex, Object owner) {
+        try {
+            FIELD_GETS.incrementAndGet();
+            EventSink current = sink;
+            return current == null ? null : current.onFieldGet(pointIndex, owner);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Запись поля: приёмник видит пару «владелец, значение» до фактической записи. */
+    public static void fieldSet(int pointIndex, Object owner, Object value) {
+        try {
+            FIELD_SETS.incrementAndGet();
+            EventSink current = sink;
+            if (current != null) {
+                current.onFieldSet(pointIndex, owner, value);
+            }
+        } catch (Throwable ignored) {
+            // из чужого метода исключения не выпускаем
+        }
+    }
+
+    public static long fieldGets() {
+        return FIELD_GETS.get();
+    }
+
+    public static long fieldSets() {
+        return FIELD_SETS.get();
     }
 
     public static long exits() {

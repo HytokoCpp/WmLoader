@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package wmfixture;
 
 /** Класс-мишень для проверки инъекции без зависимости от Minecraft. */

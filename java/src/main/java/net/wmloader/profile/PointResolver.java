@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.profile;
 
 import java.util.List;
@@ -24,13 +27,13 @@ public final class PointResolver {
                 continue;
             }
 
-            Match match = find(source, spec.candidates());
+            Match match = find(source, spec.candidates(), isFieldKind(spec.kind()));
             InjectKind kind = spec.kind();
             RedirectSpec redirect = spec.redirect();
             ResolutionReport.Status status;
 
             if (match == null && spec.fallback() != null) {
-                Match fallbackMatch = find(source, spec.fallback().candidates());
+                Match fallbackMatch = find(source, spec.fallback().candidates(), isFieldKind(spec.fallback().kind()));
                 if (fallbackMatch != null) {
                     match = fallbackMatch;
                     kind = spec.fallback().kind();
@@ -83,20 +86,24 @@ public final class PointResolver {
     private record Match(Candidate candidate, String desc) {
     }
 
-    private static Match find(ClassSource source, List<Candidate> candidates) {
+    private static Match find(ClassSource source, List<Candidate> candidates, boolean field) {
         for (Candidate candidate : candidates) {
             if (!source.hasClass(candidate.className())) {
                 continue;
             }
-            List<String[]> methods = source.methods(candidate.className());
+            List<String[]> members = field ? source.fields(candidate.className()) : source.methods(candidate.className());
             for (String desc : candidate.descriptors()) {
-                for (String[] method : methods) {
-                    if (method[0].equals(candidate.name()) && method[1].equals(desc)) {
+                for (String[] member : members) {
+                    if (member[0].equals(candidate.name()) && member[1].equals(desc)) {
                         return new Match(candidate, desc);
                     }
                 }
             }
         }
         return null;
+    }
+
+    private static boolean isFieldKind(InjectKind kind) {
+        return kind == InjectKind.FIELD_GET || kind == InjectKind.FIELD_PUT;
     }
 }

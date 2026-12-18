@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.bootstrap;
 
 import java.io.IOException;
@@ -95,9 +98,13 @@ public final class WmPremain {
                             registryPoint.index(),
                             () -> RegistryBridge.run(home, config.contentProviders()));
                 }
+                net.wmloader.bridge.WmBridge nativeBridge = attachNativeCore(runtime, config, home, bus);
                 Runnable tickAction = () -> {
                     try {
                         bus.publishTick();
+                        if (nativeBridge != null) {
+                            nativeBridge.pump(config.pumpBudgetMicros());
+                        }
                         bus.drainReplies(32);
                     } catch (RuntimeException e) {
                         WmLog.error("сбой тика ядра: " + e, e);
@@ -110,7 +117,6 @@ public final class WmPremain {
                     }
                 }
                 Hooks.installSink(bus);
-                attachNativeCore(runtime, config, home);
                 WmRuntime.install(runtime);
                 WmLog.info(runtime.describe());
                 WmLog.info("маршрутов событий: " + bus.boundPoints());
@@ -119,6 +125,7 @@ public final class WmPremain {
                             + " " + transformer.transformed()
                             + ", срабатываний advice " + net.wmloader.runtime.Hooks.total()
                             + "; шина: " + bus.stats()
+                            + (runtime.bridge() == null ? "" : "; ядро: " + runtime.bridge().describe())
                             + (transformer.failedClasses().isEmpty()
                                     ? ""
                                     : ", провалов трансформации " + transformer.failedClasses()));
@@ -139,25 +146,59 @@ public final class WmPremain {
         return client ? "client" : "server";
     }
 
-    private static void attachNativeCore(WmRuntime runtime, WmConfig config, Path home) {
+    private static WmBridge attachNativeCore(WmRuntime runtime, WmConfig config, Path home, EventBus bus) {
         Path lib = config.nativeLibrary(home);
         if (!Files.isRegularFile(lib)) {
             WmLog.warn("нативное ядро не найдено: " + lib
                     + " — Java-часть работает в режиме проверки (advice работает, события в натив не уходят)");
-            return;
+            return null;
         }
         try {
             WmBridge bridge = WmBridge.open(lib);
-            runtime.installBridge(bridge);
             WmLog.info("нативное ядро подключено: " + bridge.describe());
-            if (config.strict() && !bridge.has("wml_pump")) {
-                fail("strict: в ядре нет wml_pump — события из тика некуда отправлять");
+            bridge.createRing(-1);
+            bus.bindBridge(bridge);
+            runtime.installBridge(bridge);
+
+            int flags = WmBridge.LOAD_VERIFY | (config.loadBuild() ? WmBridge.LOAD_BUILD : 0);
+            Path modsDir = home.resolve(config.modsDir());
+            int status = bridge.loadAll(modsDir, flags);
+            if (status != WmBridge.OK) {
+                WmLog.error("wml_load_all(" + modsDir + "): " + status + " (" + bridge.lastErrorText() + ")");
             }
+            for (WmBridge.ModInfo mod : bridge.mods()) {
+                String line = "мод " + mod.index() + " " + (mod.modName().isBlank() ? mod.packageName() : mod.modName())
+                        + " [" + mod.statusText() + "] meta v" + mod.metaFormat()
+                        + " callAbi " + mod.callAbi()
+                        + (mod.buildMs() > 0 ? " сборка " + mod.buildMs() + " мс" : "")
+                        + (mod.reason().isBlank() ? "" : " причина: " + mod.reason());
+                if (mod.status() == WmBridge.MOD_LOADED) {
+                    WmLog.info(line);
+                } else {
+                    WmLog.warn(line);
+                }
+            }
+
+            for (WmConfig.EventBinding binding : config.events()) {
+                int bindStatus = bridge.bindEvent(binding.id(), binding.fqn());
+                if (bindStatus == WmBridge.OK) {
+                    WmLog.info("событие " + binding.id() + " привязано к " + binding.fqn());
+                } else {
+                    WmLog.warn("событие " + binding.id() + " не привязано: " + bindStatus
+                            + " (" + bridge.lastErrorText() + ")");
+                }
+            }
+
+            if (config.strict() && bridge.modCount() == 0) {
+                fail("strict: в " + modsDir + " не загрузилось ни одного мода");
+            }
+            return bridge;
         } catch (IOException | UnsatisfiedLinkError | SecurityException e) {
             WmLog.error("нативное ядро не загружено (" + lib + "): " + e + " — продолжаем без него", e);
             if (config.strict()) {
                 throw new IllegalStateException("WmLoader strict: ядро не загружено", e);
             }
+            return null;
         }
     }
 

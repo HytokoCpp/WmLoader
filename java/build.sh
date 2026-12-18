@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Hytoko_cpp
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 # Оффлайн-сборка Java-части WmLoader: javac + ASM из third_party/asm (или из ASM_DIR).
 # Артефакты: wmloader.jar (классы ядра) и wmloader-agent.jar (ядро + ASM, для -javaagent).
 set -euo pipefail

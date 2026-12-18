@@ -1,9 +1,13 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.runtime;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.concurrent.atomic.AtomicLong;
 import net.wmloader.bridge.RingBuffer;
+import net.wmloader.bridge.WmBridge;
 
 /**
  * Диспетчер точек в Java-стороне.
@@ -30,6 +34,10 @@ public final class EventBus implements Hooks.EventSink {
     private final AtomicLong repliesDrained = new AtomicLong();
     private volatile RingBuffer toNative;
     private volatile RingBuffer fromNative;
+    private volatile WmBridge bridge;
+    private final AtomicLong eventsPublished = new AtomicLong();
+    private final AtomicLong nativeRecords = new AtomicLong();
+    private final AtomicLong faults = new AtomicLong();
     private final byte[] scratch = new byte[16];
     private final MemorySegment scratchSegment = MemorySegment.ofArray(scratch);
     private final AtomicLong[] enterCounts = new AtomicLong[MAX_POINTS];
@@ -51,13 +59,56 @@ public final class EventBus implements Hooks.EventSink {
         this.fromNative = fromNative;
     }
 
+    /** Мост к ядру: с этого момента публикация идёт через {@code wml_publish}/{@code wml_poll}. */
+    public void bindBridge(WmBridge nativeBridge) {
+        this.bridge = nativeBridge;
+    }
+
+    public WmBridge bridge() {
+        return bridge;
+    }
+
     public boolean hasNativeRings() {
-        return toNative != null;
+        return bridge != null || toNative != null;
+    }
+
+    /** Событие мода: запись KIND_EVENT {u32 eventId; u32 payloadBytes; payload}. */
+    public boolean publishEvent(int eventId, byte[] payload) {
+        WmBridge target = bridge;
+        if (target == null) {
+            return false;
+        }
+        byte[] record = new byte[8 + payload.length];
+        record[0] = (byte) eventId;
+        record[1] = (byte) (eventId >>> 8);
+        record[2] = (byte) (eventId >>> 16);
+        record[3] = (byte) (eventId >>> 24);
+        int length = payload.length;
+        record[4] = (byte) length;
+        record[5] = (byte) (length >>> 8);
+        record[6] = (byte) (length >>> 16);
+        record[7] = (byte) (length >>> 24);
+        System.arraycopy(payload, 0, record, 8, length);
+        int status = target.publish(WmBridge.KIND_EVENT, record, record.length);
+        if (status == WmBridge.OK) {
+            eventsPublished.incrementAndGet();
+            return true;
+        }
+        return false;
     }
 
     /** Тик игры: одна запись TICK на тик, без блокировок и без аллокаций. */
     public void publishTick() {
         long tick = ticks.incrementAndGet();
+        WmBridge target = bridge;
+        if (target != null) {
+            scratchSegment.set(ValueLayout.JAVA_LONG_UNALIGNED, 0L, tick);
+            scratchSegment.set(ValueLayout.JAVA_LONG_UNALIGNED, 8L, System.nanoTime());
+            if (target.publish(WmBridge.KIND_TICK, scratch, scratch.length) == WmBridge.OK) {
+                published.incrementAndGet();
+            }
+            return;
+        }
         RingBuffer ring = toNative;
         if (ring == null) {
             return;
@@ -71,6 +122,23 @@ public final class EventBus implements Hooks.EventSink {
 
     /** Вычитывание ответов натива в тике с бюджетом: не больше {@code budget} записей за тик. */
     public int drainReplies(int budget) {
+        WmBridge target = bridge;
+        if (target != null) {
+            int drained = 0;
+            while (drained < budget) {
+                WmBridge.Reply reply = target.takeReply();
+                if (reply == null) {
+                    break;
+                }
+                drained++;
+                nativeRecords.incrementAndGet();
+                if (reply.kind() == 0x0104) {
+                    faults.incrementAndGet();
+                }
+            }
+            repliesDrained.addAndGet(drained);
+            return drained;
+        }
         RingBuffer ring = fromNative;
         if (ring == null) {
             return 0;
@@ -87,8 +155,14 @@ public final class EventBus implements Hooks.EventSink {
 
     public String stats() {
         return "тиков " + ticks.get() + ", записей в натив " + published.get()
-                + ", ответов вычитано " + repliesDrained.get()
+                + ", событий " + eventsPublished.get()
+                + ", ответов вычитано " + repliesDrained.get() + "/" + nativeRecords.get()
+                + (faults.get() > 0 ? ", FAULT " + faults.get() : "")
                 + (hasNativeRings() ? "" : " (нативных колец нет)");
+    }
+
+    public long faults() {
+        return faults.get();
     }
 
     public void bindEnter(int pointIndex, Runnable action) {

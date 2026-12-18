@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.transform;
 
 import java.util.HashMap;
@@ -44,11 +47,61 @@ public final class PointIndex {
                 InjectKind.ADVICE_ENTER,
                 InjectKind.ADVICE_EXIT,
                 InjectKind.WRAP_RETURN,
-                InjectKind.REDIRECT_CALL);
+                InjectKind.REDIRECT_CALL,
+                InjectKind.FIELD_GET,
+                InjectKind.FIELD_PUT);
     }
 
     public List<ResolvedPoint> forClass(String className) {
         return byClass.get(className);
+    }
+
+    /** Точки-методы класса (advice/wrap/redirect). */
+    public List<ResolvedPoint> methodPointsForClass(String className) {
+        List<ResolvedPoint> all = byClass.get(className);
+        if (all == null) {
+            return List.of();
+        }
+        List<ResolvedPoint> result = new java.util.ArrayList<>(all.size());
+        for (ResolvedPoint point : all) {
+            if (!isField(point.actualKind())) {
+                result.add(point);
+            }
+        }
+        return result;
+    }
+
+    /** Точки-поля класса: навешиваются на все методы класса, срабатывают на совпавшей инструкции. */
+    public List<ResolvedPoint> fieldPointsForClass(String className) {
+        List<ResolvedPoint> all = byClass.get(className);
+        if (all == null) {
+            return List.of();
+        }
+        List<ResolvedPoint> result = new java.util.ArrayList<>(all.size());
+        for (ResolvedPoint point : all) {
+            if (isField(point.actualKind())) {
+                result.add(point);
+            }
+        }
+        return result;
+    }
+
+    public static boolean isField(InjectKind kind) {
+        return kind == InjectKind.FIELD_GET || kind == InjectKind.FIELD_PUT;
+    }
+
+    /** Сколько именно методов получат хук (точки-поля не в счёт). */
+    public int methodTargets() {
+        int count = 0;
+        for (List<ResolvedPoint> points : byMethod.values()) {
+            for (ResolvedPoint point : points) {
+                if (!isField(point.actualKind())) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
     }
 
     public List<ResolvedPoint> forMethod(String className, String name, String desc) {

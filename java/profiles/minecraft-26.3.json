@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 {
   "schema": 1,
   "id": "minecraft-26.3",
@@ -932,6 +935,50 @@
           "class": "net.minecraft.world.item.ItemStack",
           "name": "useOn",
           "desc": "(Lnet/minecraft/world/item/context/UseOnContext;)Lnet/minecraft/world/InteractionResult;"
+        }
+      ]
+    },
+    "field.get.item.count": {
+      "sides": [
+        "client",
+        "server"
+      ],
+      "inject": "field-get",
+      "capture": "none",
+      "required": false,
+      "onMissing": "disable-feature",
+      "features": [
+        "items"
+      ],
+      "since": "1.13",
+      "note": "наблюдение за чтением размера стака: античит-моды и учёт ресурсов",
+      "candidates": [
+        {
+          "class": "net.minecraft.world.item.ItemStack",
+          "name": "count",
+          "desc": "I"
+        }
+      ]
+    },
+    "field.put.item.count": {
+      "sides": [
+        "client",
+        "server"
+      ],
+      "inject": "field-put",
+      "capture": "none",
+      "required": false,
+      "onMissing": "disable-feature",
+      "features": [
+        "items"
+      ],
+      "since": "1.13",
+      "note": "наблюдение за изменением размера стака (дупы, выдачи, расход)",
+      "candidates": [
+        {
+          "class": "net.minecraft.world.item.ItemStack",
+          "name": "count",
+          "desc": "I"
         }
       ]
     }

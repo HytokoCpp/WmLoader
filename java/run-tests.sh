@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Hytoko_cpp
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 # Прогон тестов Java-части. Тесты — обычные main(); ненулевой код возврата = провал.
 # Эталонный jar: -Dwm.jar=<path>, WM_REFERENCE_JAR=<path>, либо известные пути на машине.
 set -euo pipefail
@@ -44,6 +46,9 @@ run ClassLoaderTest
 run RedirectTest
 run RegistryBridgeTest
 run EventBusTest
+run FieldHookTest
+run NativeBridgeTest
+run NativeEventTest
 
 if [ "$FAILED" -ne 0 ]; then
     echo "run-tests: ЕСТЬ ПРОВАЛЫ"

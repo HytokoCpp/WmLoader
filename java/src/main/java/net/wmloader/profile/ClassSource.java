@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.profile;
 
 import java.io.Closeable;
@@ -15,6 +18,9 @@ public interface ClassSource extends Closeable {
 
     /** Пары «имя метода, дескриптор» для класса; пустой список, если класса нет. */
     List<String[]> methods(String className);
+
+    /** Пары «имя поля, дескриптор» для класса. */
+    List<String[]> fields(String className);
 
     /** Байты класса или {@code null}, если класса нет. */
     byte[] bytes(String className) throws IOException;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.profile;
 
 /** Тип инъекции точки. Имена совпадают со значениями поля {@code inject} в профиле версии. */

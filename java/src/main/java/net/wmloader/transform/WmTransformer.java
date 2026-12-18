@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.transform;
 
 import java.lang.instrument.ClassFileTransformer;
@@ -85,6 +88,7 @@ public final class WmTransformer implements ClassFileTransformer {
         ClassReader reader = new ClassReader(original);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         final int[] injected = {0};
+        final boolean hasFieldPoints = !index.fieldPointsForClass(dotted).isEmpty();
 
         ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
@@ -95,11 +99,17 @@ public final class WmTransformer implements ClassFileTransformer {
                     return delegate;
                 }
                 List<ResolvedPoint> points = index.forMethod(dotted, name, descriptor);
-                if (points.isEmpty()) {
+                List<ResolvedPoint> fieldPoints = index.fieldPointsForClass(dotted);
+                if (points.isEmpty() && fieldPoints.isEmpty()) {
                     return delegate;
                 }
                 MethodVisitor chained = delegate;
                 for (ResolvedPoint point : points) {
+                    chained = Injectors.apply(chained, access, point);
+                }
+                // точки-поля навешиваются на каждый метод класса: сам инъектор реагирует
+                // только на совпавшую инструкцию доступа к полю
+                for (ResolvedPoint point : fieldPoints) {
                     chained = Injectors.apply(chained, access, point);
                 }
                 injected[0] += points.size();
@@ -110,7 +120,7 @@ public final class WmTransformer implements ClassFileTransformer {
         // EXPAND_FRAMES обязателен для AdviceAdapter (LocalVariablesSorter), но это не
         // COMPUTE_FRAMES: кадры разворачиваются и сжимаются обратно, классы не загружаются.
         reader.accept(visitor, ClassReader.EXPAND_FRAMES);
-        if (injected[0] == 0) {
+        if (injected[0] == 0 && !hasFieldPoints) {
             LOG.warning("класс " + dotted + " есть в индексе, но ни один метод не совпал — профиль устарел?");
             return null;
         }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
 package net.wmloader.profile;
 
 import java.io.IOException;
@@ -19,6 +22,7 @@ public final class LoaderClassSource implements ClassSource {
 
     private final ClassLoader loader;
     private final Map<String, List<String[]>> methodCache = new HashMap<>();
+    private final Map<String, List<String[]>> fieldCache = new HashMap<>();
 
     public LoaderClassSource(ClassLoader loader) {
         this.loader = loader;
@@ -51,6 +55,29 @@ public final class LoaderClassSource implements ClassSource {
         }
         List<String[]> result = List.copyOf(methods);
         methodCache.put(className, result);
+        return result;
+    }
+
+    @Override
+    public List<String[]> fields(String className) {
+        List<String[]> cached = fieldCache.get(className);
+        if (cached != null) {
+            return cached;
+        }
+        List<String[]> fields = new ArrayList<>();
+        byte[] bytes = resource(className);
+        if (bytes != null) {
+            new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public org.objectweb.asm.FieldVisitor visitField(
+                        int access, String name, String descriptor, String signature, Object value) {
+                    fields.add(new String[] {name, descriptor});
+                    return null;
+                }
+            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+        List<String[]> result = List.copyOf(fields);
+        fieldCache.put(className, result);
         return result;
     }
 
