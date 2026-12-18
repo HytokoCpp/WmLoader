@@ -27,6 +27,49 @@ public final class CommandDispatcher {
     public static final int OK = 0;
     public static final int ERR_UNKNOWN_DESC = -3;
 
+    /** Разобранная команда мода: дескриптор, число аргументов и сами аргументы. */
+    public record Call(int desc, int argc, long a, long b) {
+
+        /**
+         * Разбор записи {@code CALL {u32 desc; u32 argc; i64 a; i64 b}}.
+         *
+         * Ядро пишет только объявленные аргументы: у {@code argc = 0} запись — 8 байт
+         * заголовка. Поэтому длина сверяется с {@code argc}, а не с максимумом: иначе
+         * команда без аргументов терялась бы молча. {@code null} — запись не сходится.
+         */
+        public static Call parse(byte[] payload) {
+            if (payload == null || payload.length < 8) {
+                return null;
+            }
+            int desc = readInt(payload, 0);
+            int argc = readInt(payload, 4);
+            if (argc < 0 || argc > 2) {
+                return null;
+            }
+            if (payload.length < 8 + 8L * argc) {
+                return null;
+            }
+            long a = argc >= 1 ? readLong(payload, 8) : 0L;
+            long b = argc >= 2 ? readLong(payload, 16) : 0L;
+            return new Call(desc, argc, a, b);
+        }
+
+        private static int readInt(byte[] payload, int offset) {
+            return (payload[offset] & 0xFF)
+                    | (payload[offset + 1] & 0xFF) << 8
+                    | (payload[offset + 2] & 0xFF) << 16
+                    | (payload[offset + 3] & 0xFF) << 24;
+        }
+
+        private static long readLong(byte[] payload, int offset) {
+            long value = 0;
+            for (int index = 0; index < 8; index++) {
+                value |= (long) (payload[offset + index] & 0xFF) << (8 * index);
+            }
+            return value;
+        }
+    }
+
     private final WmBridge bridge;
 
     public CommandDispatcher(WmBridge bridge) {

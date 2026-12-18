@@ -15,6 +15,7 @@ public final class FastTests {
                 "RingBufferTest",
                 "FieldHookTest",
                 "EventBusTest",
+                "CommandCallTest",
                 "SnapshotSchemaTest"));
     }
 }

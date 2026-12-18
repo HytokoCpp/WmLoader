@@ -179,18 +179,25 @@ public final class EventBus implements Hooks.EventSink {
      * Исполняем дескриптор и отвечаем {@code wml_complete(seq, status, value)} — по нему мод
      * забирает ответ через {@code wml_take_result}. Без {@link CommandDispatcher} команду не
      * исполняем: молча ответить нулём хуже, чем не ответить вовсе (мод увидит «ответа нет»).
+     *
+     * Ядро пишет аргументы только те, что объявлены у дескриптора: у {@code wml.snapshot_tick}
+     * ({@code argc = 0}) запись — ровно 8 байт заголовка, поэтому длина payload'а сверяется с
+     * {@code argc}, а не с «ожидаемым» максимумом: иначе команда без аргументов терялась бы молча.
      */
     private void completeCall(WmBridge target, WmBridge.Reply reply) {
         CommandDispatcher dispatcher = commands;
         byte[] payload = reply.payload();
-        if (dispatcher == null || payload.length < 16) {
+        if (dispatcher == null) {
             return;
         }
-        int desc = readInt(payload, 0);
-        long a = readLong(payload, 8);
-        long b = readLong(payload, 16);
+        CommandDispatcher.Call call = CommandDispatcher.Call.parse(payload);
+        if (call == null) {
+            WmLog.warn("команда от мода: запись " + payload.length
+                    + " байт не сходится с заголовком desc/argc — ответ не отправлен");
+            return;
+        }
         long[] out = new long[2];
-        int status = dispatcher.execute(desc, a, b, out);
+        int status = dispatcher.execute(call.desc(), call.a(), call.b(), out);
         target.complete(reply.seq(), status, out[0]);
         commandsCompleted.incrementAndGet();
     }
