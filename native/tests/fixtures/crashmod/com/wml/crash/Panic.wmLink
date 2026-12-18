@@ -1,4 +1,6 @@
 pkg com.wml.crash
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 /// Источник падения для теста изоляции (см. crashinit/Panic.wmLink).
 native Panic from "/tmp/wmlo3-b3/libwmloader.dylib" 1.0 @abi(c) {

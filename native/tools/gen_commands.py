@@ -8,6 +8,11 @@ import hashlib
 import pathlib
 import sys
 
+SPDX = (
+    "// SPDX-FileCopyrightText: 2026 Hytoko_cpp\n"
+    "// SPDX-License-Identifier: PolyForm-Strict-1.0.0\n"
+)
+
 here = pathlib.Path(__file__).resolve().parent.parent
 source = here / "api" / "commands.tsv"
 cpp_out = here / "generated" / "include" / "wmloader" / "commands.gen.h"
@@ -42,6 +47,7 @@ def digest() -> str:
 
 def render_cpp(rows):
     lines = [
+        SPDX.rstrip("\n"),
         "// Сгенерировано tools/gen_commands.py из api/commands.tsv — не править.",
         "#pragma once",
         "",
@@ -77,6 +83,7 @@ def render_cpp(rows):
 
 def render_java(rows):
     lines = [
+        SPDX.rstrip("\n"),
         "// Сгенерировано tools/gen_commands.py из api/commands.tsv — не править.",
         "package org.wmloader.core;",
         "",
@@ -119,6 +126,7 @@ def snapshot_digest() -> str:
 
 def render_snapshot_cpp(rows):
     lines = [
+        SPDX.rstrip("\n"),
         "// Сгенерировано tools/gen_commands.py из api/snapshot.tsv — не править.",
         "#pragma once",
         "",
@@ -145,6 +153,7 @@ def render_snapshot_cpp(rows):
 
 def render_snapshot_java(rows):
     lines = [
+        SPDX.rstrip("\n"),
         "// Сгенерировано tools/gen_commands.py из api/snapshot.tsv — не править.",
         "package org.wmloader.core;",
         "",

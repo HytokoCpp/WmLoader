@@ -205,6 +205,25 @@ std::string compilerStamp(const std::string& compilerPath) {
 // Кеш решения — на пару (мод, набор флагов): сборка с `--emit-llvm` и без него
 // даёт одинаковую библиотеку, но разные артефакты, и они не должны затирать
 // друг друга (как и в .wrkbuild самого компилятора).
+// abi_hash пакета, установленного в store (для инвалидации кеша по зависимостям).
+bool storeAbiHash(const Registry& reg, const std::string& package, const std::string& version,
+                  std::string& out) {
+    std::string dir = pathJoin(pathJoin(reg.storeRoot, package), version);
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return false;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::string name = entry.path().filename().string();
+        if (name.size() < 7 || name.compare(name.size() - 7, 7, ".wmMeta") != 0) continue;
+        Meta meta;
+        std::string error;
+        if (!readMeta(entry.path().string(), meta, error)) return false;
+        out = hex(meta.abiHash);
+        return true;
+    }
+    return false;
+}
+
 std::string cachePath(const Registry& reg, const std::string& id,
                       const std::string& flags) {
     Hash32 key = blake3(flags);
@@ -909,6 +928,26 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                 log(LogLevel::Debug, "кеш мода " + item.id + " не принят: " + why);
             }
             if (hit) {
+                // Зависимости тоже влияют: если abi пакета в store изменился,
+                // мод надо пересобрать (иначе WM4001 при загрузке).
+                Meta cachedMeta;
+                std::string metaError;
+                if (readMeta(cache.metaPath, cachedMeta, metaError)) {
+                    for (const MetaResolved& resolved : cachedMeta.resolved) {
+                        std::string actual;
+                        if (!storeAbiHash(reg, resolved.pkg, resolved.resolvedVersion, actual)) {
+                            continue;
+                        }
+                        if (actual != hex(resolved.abiHash)) {
+                            hit = false;
+                            log(LogLevel::Info, "мод " + item.id + ": abi зависимости `" +
+                                                    resolved.pkg + "` изменился — пересборка");
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hit) {
                 log(LogLevel::Info, "мод " + item.id + ": кеш актуален (исходники и компилятор не менялись)");
                 built = true;
                 metaPath = cache.metaPath;
@@ -1068,6 +1107,7 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
     // библиотек ДО потребителей (а не «dyld сам подтянет по LC_LOAD_DYLIB»).
     std::vector<std::string> packagesInSet;
     for (ModEntry* mod : order) packagesInSet.push_back(mod->meta.packageName);
+    int32_t depRc = resolveDependencies(packagesInSet);
     // Нерешённые `requires` (WM4002 — предупреждение компилятора): мод загрузится,
     // но вызов члена такого пакета упадёт в заглушке. Скажем об этом прямо.
     for (ModEntry* mod : order) {
@@ -1084,7 +1124,7 @@ int32_t loadAll(const std::string& modsDir, int32_t flags) {
                                     "компилятором, пересоберите его (нужны native-маркеры в .wmMeta)");
         }
     }
-    int32_t depRc = resolveDependencies(packagesInSet);
+
     if (depRc != WML_OK) {
         for (ModEntry* mod : order) {
             if (mod->meta.resolved.empty()) continue;

@@ -117,6 +117,7 @@ wml_ensure_api_store() {
     local versioned="$wml_store/org.wmloader.api/1.0.0"
     if [ -f "$versioned/WmLoaderApi.wmMeta" ]; then
         export WRKMINE_STORE="$wml_store"
+        wml_ok "пакет org.wmloader.api уже в store: $wml_store"
         return 0
     fi
     local src="$wml_work/api-src"

@@ -1,0 +1,8 @@
+pkg com.wml.local
+
+/// Собственный payload мода (не GameEvent): под него не подходит штатный
+/// `org.wmloader.api/Wm.subscribe`, поэтому мод генерирует локальный мост.
+struct LocalPayload {
+    pub value: i64 = 0
+    pub cancelled: i32 = 0
+}

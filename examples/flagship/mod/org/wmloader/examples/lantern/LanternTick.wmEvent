@@ -13,22 +13,18 @@ use std.io -> note
 // кадр не растёт — игра встала, фонарь гаснет.
 event LanternTick on TickPayload @prio(0) {
     val keys: Keys
-    val present: I64Box
-    val dayTime: I64Box
-    val pos: F64Box
-    val status: StatusBox
-    val value: ValueBox
 
     atomic var seq: i64 = 0
 
     fun handle(e: TickPayload) -> void !io !mut {
         // 1. Ответ на прошлый запрос: забираем и проверяем кадр.
         if seq != 0i64 {
-            if Wm.takeResult(seq as i32, status, value) == 0i32 {
-                if LanternState.frameArrived(value.value) {
-                    note("lantern: игра ответила кадром {value.value} (проверок {LanternState.checks()})")
+            val frame = WmLocal.takeResult(seq)
+            if frame != 0i64 {
+                if LanternState.frameArrived(frame) {
+                    note("lantern: игра ответила кадром {frame} (проверок {LanternState.checks()})")
                 } else {
-                    note("lantern: кадр не растёт ({value.value}) — фонарь гаснет")
+                    note("lantern: кадр не растёт ({frame}) — фонарь гаснет")
                 }
                 seq = 0i64
             }
@@ -39,7 +35,7 @@ event LanternTick on TickPayload @prio(0) {
 
         // 3. Пока горит — раз в 20 тиков спросить игру про кадр.
         if LanternState.frameDue() && seq == 0i64 {
-            val sent = Wm.submit(3i32, 0i64, 0i64)
+            val sent = WmLocal.submit(3i32, 0i64, 0i64)
             if sent > 0i32 {
                 seq = sent as i64
                 note("lantern: тик {e.tick}, спрашиваю игру про кадр (запрос {sent})")
@@ -50,27 +46,18 @@ event LanternTick on TickPayload @prio(0) {
         if e.tick % 100u32 != 0u32 {
             return
         }
-        if Wm.query(keys.playerPresent, present) != 0i32 || present.value == 0i64 {
+        if WmLocal.query(keys.playerPresent) == 0i64 {
             note("lantern: тик {e.tick}, горит {burning} — игрока в снимке нет")
             return
         }
-        if Wm.query(keys.dayTime, dayTime) != 0i32 {
+        val dayTime = WmLocal.query(keys.dayTime)
+        if dayTime == 0i64 {
             note("lantern: тик {e.tick}, горит {burning} — времени суток в снимке нет")
             return
         }
-        if Wm.queryF64(keys.px, pos) != 0i32 {
-            note("lantern: тик {e.tick}, горит {burning} — позиции игрока в снимке нет")
-            return
-        }
-        val x = pos.value
-        if Wm.queryF64(keys.py, pos) != 0i32 {
-            return
-        }
-        val y = pos.value
-        if Wm.queryF64(keys.pz, pos) != 0i32 {
-            return
-        }
-        val z = pos.value
-        note("lantern: тик {e.tick}, горит {burning}, игрок в ({x}, {y}, {z}), время {dayTime.value}, кулдаун {LanternState.cooldownLeft()}")
+        val x = WmLocal.queryF64(keys.px)
+        val y = WmLocal.queryF64(keys.py)
+        val z = WmLocal.queryF64(keys.pz)
+        note("lantern: тик {e.tick}, горит {burning}, игрок в ({x}, {y}, {z}), время {dayTime}, кулдаун {LanternState.cooldownLeft()}")
     }
 }

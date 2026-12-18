@@ -57,6 +57,8 @@ public:
     // Ответ на команду через таблицу слотов.
     int32_t reply(std::uint64_t seq, int32_t status, int32_t aux, int64_t value);
     bool takeReply(std::uint64_t seq, int32_t& status, int32_t& aux, int64_t& value);
+    // Только чтение ответа: слот остаётся занятым (для «проверить статус»).
+    bool peekReply(std::uint64_t seq, int32_t& status, int32_t& aux, int64_t& value) const;
 
     void layout(int64_t* out, int32_t words) const;
     void stats(int64_t* out, int32_t words) const;

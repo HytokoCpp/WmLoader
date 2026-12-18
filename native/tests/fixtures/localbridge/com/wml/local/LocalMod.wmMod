@@ -1,0 +1,18 @@
+pkg com.wml.local
+
+mod LocalMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    mount com.wml.local/LocalWatch as watch
+
+    on load register
+    on unload unregister
+
+    fun register() -> void !io {
+        WmLocal.registerEvent(1500, "com.wml.local/LocalPayload")
+        WmLocal.subscribe(1500, 2, watch.handle)
+        WmLocal.log(1, "localmod: подписка через локальный мост")
+    }
+
+    fun unregister() -> void !io {
+        WmLocal.unsubscribe(1500, watch.handle)
+    }
+}

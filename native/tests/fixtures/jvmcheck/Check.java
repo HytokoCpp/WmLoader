@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 // Проверка, что ядро не затирает обработчики сигналов JVM.
 //
 // HotSpot использует SIGSEGV для implicit null checks и safepoint-поллинга.

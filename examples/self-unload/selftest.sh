@@ -18,8 +18,8 @@ rm -rf "$wml_work/build" "$wml_work/mods" "$wml_work/log"
 mkdir -p "$wml_work/mods/self-unload" "$wml_work/mods/watchman" ||
     wml_die "нет каталогов mods"
 
-wml_stage_mod "$here/mod"
-wml_build_mod "$wml_mod_src" "$wml_work/build-self"
+wml_ensure_api_store                       # пакет API в store (компилятор >= 1.1.2)
+wml_build_mod "$here/mod" "$wml_work/build-self"
 wml_build_mod "$here/neighbour" "$wml_work/build-watchman"
 
 for artefact in "$wml_work/build-self/libSelfUnload.dylib" \
@@ -37,7 +37,6 @@ cp "$wml_work/build-watchman/libWatchman.dylib" "$wml_work/build-watchman/Watchm
 
 symbol='wm$org.wmloader.examples.selfunload$GuardedTick$handle'
 if ! "$wml_host" "$wml_work/mods" \
-        --tick-event 1800 \
         --tick 1 --tick 20 --repeat 4 \
         --bind 1801 org.wmloader.examples.watchman/WatchmanPayload - \
         --send 1801 u32=20,u32=1 --send 1801 u32=20,u32=2 \

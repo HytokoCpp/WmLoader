@@ -1,4 +1,6 @@
 pkg com.wml.state
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 /// Состояние обработчика: монтируется в мод и используется через поле события.
 class Helper {

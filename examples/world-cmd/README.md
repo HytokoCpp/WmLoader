@@ -15,31 +15,23 @@
 
 ```
 mod/org/wmloader/examples/worldcmd/
-  WorldCmd.wmMod        mod WorldCmd: on load ready / on unload bye
-  Cmd.wmLink            мост: submit (wml_submit3) и takeResult (wml_take_result)
-  StatusBox.wmClass     приёмник статуса: первый байт = i32* out_status
-  ValueBox.wmClass      приёмник значения: первый байт = i64* out_value
+  WorldCmd.wmMod        mod WorldCmd: requires org.wmloader.api 1.0
   CmdTick.wmEvent       event CmdTick on TickPayload @prio(0) — цикл «забрал ответ → послал запрос»
   TickPayload.wmData    struct TickPayload { dtMs: u32, tick: u32 }
 ```
 
-Два класса-приёмника нужны потому, что C-функция ядра отдаёт **два** указателя
-(`int32* status`, `int64* value`), а WrkMine передаёт класс указателем: класс из одного
-поля — это ровно тот указатель, который ждёт ядро.
+Мост — штатный `org.wmloader.api`: `Wm.submit(desc, a, b)` возвращает номер запроса,
+`Wm.takeResult(seq)` — значение ответа (`0` — ответа ещё нет).
 
 ## Собрать
 
 ```bash
-# путь к ядру подставляется вместо @WMLOADER_LIB@ — так же ставит настоящий загрузчик
-sed "s|@WMLOADER_LIB@|$PWD/build/native/libwmloader.dylib|g" \
-    examples/world-cmd/mod/org/wmloader/examples/worldcmd/Cmd.wmLink > /tmp/Cmd.wmLink
-WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build <копия mod> --out /tmp/world-cmd
+export WRKMINE_STORE=/tmp/store      # пакет org.wmloader.api (компилятор >= 1.1.2)
+WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build examples/world-cmd/mod --out /tmp/world-cmd
 # → /tmp/world-cmd/libWorldCmd.dylib, /tmp/world-cmd/WorldCmd.wmMeta
 ```
 
-`.wmLink` хранит `from "@WMLOADER_LIB@"`, а не путь машины: `@native` делает `dlopen`
-по этому имени, и абсолютный путь — единственный способ не зависеть от `cwd` игры.
-В репозитории путь не хранится, его подставляет установщик (или `selftest.sh`).
+Как положить пакет API в store — см. `examples/self-subscribe/README.md`, раздел «Собрать».
 
 ## Проверить
 
@@ -62,7 +54,7 @@ world-cmd: тик 1, запрос 1 → wml.echo(40, 2)
 CALL seq=1 desc=1 argc=2 args=40,2
 JVM ответила: seq=1 status=0 value=42
 REPLY seq=1 status=0 value=42
-world-cmd: ответ #1 на запрос 1: status 0, значение 42
+world-cmd: ответ #1 на запрос 1: значение 42
 world-cmd: тик 2, запрос 4 → wml.echo(40, 2)
 …
 ```
@@ -80,9 +72,13 @@ world-cmd: тик 2, запрос 4 → wml.echo(40, 2)
 | `take_result` из мода → лог | проверено: «ответ #1 на запрос 1: status 0, значение 42», 4 подряд |
 | ответ настоящей Java-стороны в клиенте | **не проверено**: нужен живой клиент (M2/M3); запись кольца та же |
 
-## Что изменится, когда `takeResult` появится в пакете API
+## Про `takeResult` и `takeStatus`
 
-`org.wmloader.api` сегодня даёт моду `Wm.submit`, но не даёт забрать ответ, поэтому пример
-объявляет свой `.wmLink` (`Cmd`). Когда в `Wm.wmLink` появится `takeResult` (обёртка
-`wml_take_result3`), блок заменяется на `Wm.submit` / `Wm.takeResult`, а `Cmd.wmLink`,
-`StatusBox` и `ValueBox` из примера уходят.
+`Wm.takeResult(seq)` возвращает значение ответа, `0` — ответа ещё нет (значение `0` от
+команды неотличимо от «нет ответа» — для `wml.echo` это неважно, для команд со значением `0`
+проверяйте свежесть иначе).
+
+`Wm.takeStatus(seq)` **тоже забирает** ответ: внутри это один и тот же `wml_take_result`,
+который читает слот и обнуляет его. Поэтому статус и значение «одним глазом» не прочитать —
+или `takeResult` (значение), или `takeStatus` (статус), но не оба подряд. Если понадобится
+и то и другое, нужна неразрушающая обёртка (`peek`) в следующих версиях пакета.

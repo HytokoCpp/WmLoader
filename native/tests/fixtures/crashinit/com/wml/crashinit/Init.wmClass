@@ -1,4 +1,6 @@
 pkg com.wml.crashinit
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 
 /// Падение прямо в `on load`: SIGSEGV внутри вызова мода. Ядро обязано поймать

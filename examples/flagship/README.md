@@ -29,8 +29,8 @@ mod/org/wmloader/examples/lantern/
   LanternTick.wmEvent  тик: кулдаун, горение, чтение снимка, запрос кадра командой
   UseEvent.wmClass     событие использования (класс — ядру нужно прочитать `cancelled`)
   TickPayload.wmData   нагрузка тика
-  Wm.wmLink            мост: query/queryF64, submit, takeResult, registerEvent, log
-  Keys/I64Box/F64Box/StatusBox/ValueBox.wmClass   ключи снимка и приёмники значений
+  WmLocal.wmLink       мост, сгенерированный tools/wm-link.sh под свой payload тика
+  Keys.wmClass         ключи снимка мира
 java/net/wmloader/examples/lantern/
   LanternContent.java  провайдер контента: блок wmflag:lantern_block, предмет wmflag:lantern_dust
 README.md              этот файл
@@ -38,8 +38,16 @@ preview.md             что смотреть глазами в игре
 selftest.sh            прогон без окна: вся логика мода на настоящем ядре
 ```
 
-Мост (`Wm.wmLink`) объявлен в пакете мода: из пакета `org.wmloader.api` доступны только
-`subscribe`/`registerEvent`/`submit`/`log`, а моду нужны `query`, `queryF64` и `takeResult`.
+Мост `WmLocal` сгенерирован — у мода свой payload тика (`TickPayload`), а штатный
+`Wm.subscribe` принимает только `(GameEvent) -> void`:
+
+```bash
+tools/wm-link.sh --event org.wmloader.examples.lantern/TickPayload \
+                 --out examples/flagship/mod/org/wmloader/examples/lantern/
+```
+
+Внутри — те же C-символы ядра (`wml_subscribe2`, `wml_query_v`, `wml_submit3`,
+`wml_take_result_v`), но с типом обработчика под payload мода; значения возвращаются напрямую.
 
 Общее состояние двух обработчиков живёт в классе `LanternState @fn`: у экземпляров событий своя
 память, а переменные `@fn`-пакета — одна на мод (доступ к ним только из методов с `!mut`).
@@ -60,7 +68,7 @@ cmake --build build
 # путь к ядру подставляется вместо @WMLOADER_LIB@ — так же ставит настоящий загрузчик
 cp -R examples/flagship/mod /tmp/lantern-src
 sed -i '' "s|@WMLOADER_LIB@|$PWD/build/native/libwmloader.dylib|g" \
-    /tmp/lantern-src/org/wmloader/examples/lantern/Wm.wmLink
+    /tmp/lantern-src/org/wmloader/examples/lantern/WmLocal.wmLink
 WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build /tmp/lantern-src --out /tmp/lantern
 # → /tmp/lantern/libLantern.dylib, /tmp/lantern/Lantern.wmMeta
 ```

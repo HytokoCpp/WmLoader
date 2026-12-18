@@ -11,18 +11,18 @@ use std.io -> note
 // `e.cancelled = 1` и строка в лог.
 event UseWatch on UseEvent @prio(10) @cancel {
     val keys: Keys
-    val dayTime: I64Box
 
     fun handle(e: UseEvent) -> void !io !mut {
-        if Wm.query(keys.dayTime, dayTime) != 0i32 {
+        val dayTime = WmLocal.query(keys.dayTime)
+        if dayTime == 0i64 {
             note("lantern: снимок мира ещё не публиковался — пыль не жгу")
             e.cancelled = 1
             return
         }
-        if !LanternState.isNight(dayTime.value) {
+        if !LanternState.isNight(dayTime) {
             val refused = LanternState.refuse()
             e.cancelled = 1
-            note("lantern: время {dayTime.value} — не ночь, фонарь не нужен (отказов {refused}), пыль не тратится")
+            note("lantern: время {dayTime} — не ночь, фонарь не нужен (отказов {refused}), пыль не тратится")
             return
         }
         if !LanternState.canLight() {

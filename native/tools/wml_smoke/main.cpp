@@ -608,8 +608,19 @@ int cmdCommands(const char* modsDir) {
     wml_execute(1, 5, 6, &execStatus, &execValue);
     rc = wml_complete(seq, execStatus, execValue);
     check(rc == WML_OK, "ответ команды записан (wml_complete)");
+    // Правило peek/take: takeStatus НЕ забирает ответ, takeResult забирает и
+    // обнуляет слот.
+    std::int32_t peek1 = wml_take_status_v(seq);
+    std::int32_t peek2 = wml_take_status_v(seq);
+    std::printf("takeStatus дважды: %d, %d\n", peek1, peek2);
+    check(peek1 == WML_OK && peek2 == WML_OK, "takeStatus — peek: статус стабилен, слот жив");
+    std::int64_t takenValue = wml_take_result_v(seq);
+    std::printf("takeResult: %lld\n", static_cast<long long>(takenValue));
+    check(takenValue == 11, "takeResult забрал значение 5+6=11");
+    check(wml_take_status_v(seq) == WML_ERR_STATE, "после takeResult ответа нет (takeStatus = -16)");
+    check(wml_take_result_v(seq) == 0, "повторный takeResult отдаёт 0 (нет данных)");
     rc = wml_take_result(seq, &status, &result);
-    check(rc == WML_OK && status == 0 && result == 11, "мод забрал результат: 5+6=11");
+    check(rc == WML_ERR_STATE, "wml_take_result тоже видит пустой слот");
 
     // Ответ должен быть и в обратном кольце (REPLY).
     std::int32_t replies = 0;
@@ -651,6 +662,14 @@ int cmdBridge(const char* modsDir) {
     std::printf("подписчиков в ядре после on load: %lld\n", static_cast<long long>(subscribers));
     check(rc == WML_OK && subscribers >= 1, "мод подписался через Wm.subscribe");
 
+    // Мод читает снимок мира через мост: публикуем кадр, затем шлём событие —
+    // обработчик кладёт значение поля `tick` (и +1000 при дожде) в событие.
+    wml_snapshot_begin();
+    wml_snapshot_set_i64(1, 777);
+    wml_snapshot_set_i64(8, 1);
+    wml_snapshot_set_f64(42, 0.5);
+    wml_snapshot_commit(777);
+
     // Событие должно дойти до обработчика, который подписался из мода.
     struct Bytes {
         std::int32_t kind;
@@ -662,12 +681,80 @@ int cmdBridge(const char* modsDir) {
     Bytes payload{1, 0, 0, 0, 0};
     std::int32_t cancelled = 0;
     rc = wml_dispatch(1300, &payload, &cancelled);
-    std::printf("dispatch 1300 rc=%d, value=%lld (обработчик моста)\n", rc,
+    std::printf("dispatch 1300 rc=%d, value=%lld (tick из снимка + 1000 при дожде)\n", rc,
                 static_cast<long long>(payload.value));
     check(rc == WML_OK && payload.value >= 1, "обработчик, подписанный из мода, вызван");
+    check(payload.value == 1777,
+          "мод прочитал снимок мира через мост (Wm.query + Wm.queryF64)");
 
     rc = wml_unload_all();
     check(rc == WML_OK, "unload_all с мостом");
+    wml_shutdown();
+    return failures == 0 ? 0 : 1;
+}
+
+int cmdLocalLink(const char* modsDir) {
+    // Мод со своим payload-типом и локальным .wmLink (сгенерирован tools/wm-link.sh):
+    // подписка, чтение снимка и команда из обработчика.
+    int32_t rc = wml_ring_create(0, nullptr, nullptr);
+    if (rc != WML_OK) return reportError("wml_ring_create", rc);
+    rc = wml_load_all(modsDir, nullptr, WML_LOAD_BUILD | WML_LOAD_VERIFY);
+    check(rc == WML_OK, "мод с локальным мостом загружен");
+    if (rc != WML_OK) {
+        std::printf("  причина: %s\n", wml_last_error());
+        wml_shutdown();
+        return 1;
+    }
+
+    wml_snapshot_begin();
+    wml_snapshot_set_i64(1, 555);
+    wml_snapshot_set_i64(8, 1);
+    wml_snapshot_commit(555);
+
+    // Запись EVENT с payload своего типа: тип мод зарегистрировал сам в on load.
+    struct Payload {
+        std::int64_t value;
+        std::int32_t cancelled;
+        std::int32_t pad;
+    };
+    Payload payload{0, 0, 0};
+    std::uint8_t record[8 + sizeof payload];
+    std::uint32_t eventId = 1500;
+    std::uint32_t bytes = sizeof payload;
+    std::memcpy(record, &eventId, 4);
+    std::memcpy(record + 4, &bytes, 4);
+    std::memcpy(record + 8, &payload, sizeof payload);
+    std::int64_t seq = 0;
+    rc = wml_publish(WML_KIND_EVENT, record, sizeof record, &seq);
+    std::int64_t pumped = 0;
+    rc = wml_pump(0, &pumped);
+    check(rc == WML_OK && pumped == 1, "событие своего типа обработано");
+
+    // Обработчик отправил команду — значит он вызван и прочитал снимок.
+    std::int32_t kind = 0;
+    std::int32_t len = 0;
+    std::int64_t outSeq = 0;
+    std::uint8_t buffer[64] = {0};
+    bool sawCall = false;
+    std::int64_t callValue = 0;
+    while (wml_poll(&kind, buffer, sizeof buffer, &len, &outSeq) == WML_OK) {
+        if (kind != WML_KIND_CALL) continue;
+        std::uint32_t descId = 0;
+        std::uint32_t argc = 0;
+        std::memcpy(&descId, buffer, 4);
+        std::memcpy(&argc, buffer + 4, 4);
+        std::int64_t first = 0;
+        if (len >= 16) std::memcpy(&first, buffer + 8, 8);
+        sawCall = descId == 1 && argc == 2;
+        callValue = first;
+    }
+    std::printf("команда из обработчика: desc=1, a=%lld (tick из снимка)\n",
+                static_cast<long long>(callValue));
+    check(sawCall, "обработчик мода отправил команду через локальный мост");
+    check(callValue == 555, "обработчик прочитал снимок мира (tick=555)");
+
+    rc = wml_unload_all();
+    check(rc == WML_OK, "unload_all с локальным мостом");
     wml_shutdown();
     return failures == 0 ? 0 : 1;
 }
@@ -1457,6 +1544,7 @@ int main(int argc, char** argv) {
     if (command == "snapshot" && argc >= 2) return cmdSnapshot(argc >= 3 ? argv[2] : "");
     if (command == "commands" && argc >= 2) return cmdCommands(argc >= 3 ? argv[2] : "");
     if (command == "bridge" && argc >= 3) return cmdBridge(argv[2]);
+    if (command == "localbridge" && argc >= 3) return cmdLocalLink(argv[2]);
     if (command == "multi" && argc >= 3) return cmdMulti(argv[2]);
     if (command == "state" && argc >= 3) return cmdState(argv[2]);
     if (command == "tick" && argc >= 3) return cmdTick(argv[2]);

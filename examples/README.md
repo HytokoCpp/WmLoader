@@ -67,6 +67,22 @@
   в M2/M3, когда появится профиль запуска. В README каждого примера это написано
   отдельной строкой таблицы «Статус».
 
+## Свой тип события: сгенерированный мост
+
+Штатный `Wm.subscribe` из `org.wmloader.api` принимает обработчик только с нагрузкой
+`GameEvent`. Если у мода свой payload (например, `TickPayload` с `tick`/`dtMs`), мост
+генерируется одной командой — в пакет мода попадает `WmLocal.wmLink` с нужным типом
+обработчика и всеми остальными вызовами (`query`, `queryF64`, `submit`, `takeResult`,
+`takeStatus`, `unload`, `registerEvent`, `setTickEvent`, `log`):
+
+```bash
+tools/wm-link.sh --event org.example.mymod/TickPayload                  --out examples/mymod/mod/org/example/mymod/                  [--loader /path/to/libwmloader.dylib]
+```
+
+Без `--loader` в файле остаётся плейсхолдер `@WMLOADER_LIB@` — его подставляет установщик
+загрузчика (в примерах это делает `selftest.sh`). Имя файла обязано совпадать с типом
+объявления (`WmLocal.wmLink`). Так сделано в `graceful-exit` и `flagship`.
+
 ## Три способа получить событие в моде
 
 | Способ | Кто включает | Где номер события | Когда уместен |

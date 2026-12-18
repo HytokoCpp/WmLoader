@@ -9,6 +9,10 @@ use std.io -> StdFs
 // Мод, который проверяет условие на старте и, если условие не выполнено, гасит
 // себя сам — без падения и без порчи соседей.
 //
+// Мост `WmLocal` — сгенерированный (tools/wm-link.sh): штатный
+// `org.wmloader.api/Wm.subscribe` принимает только `(GameEvent) -> void`, а у мода
+// свой payload (`TickPayload`). Поэтому в пакете мода лежит `WmLocal.wmLink`.
+//
 // Проверка: рядом с рабочим каталогом игры должен лежать `grace.conf`.
 // Нет файла — мод пишет понятную причину и **не подписывается** на тик: работы
 // нет, команд в игру нет, а выгружается мод штатно (`wm_unload` от ядра), как и
@@ -23,8 +27,8 @@ mod GracefulExit 1.0.0 @game(minecraft, 26.3) @side(both) {
     fun start() -> void !io {
         if StdFs.exists("grace.conf") {
             note("graceful-exit: grace.conf на месте, подписываюсь на тик")
-            Wm.registerEvent(1700, "org.wmloader.examples.grace/TickPayload")
-            Wm.subscribe(1700, 0, tick.handle)
+            WmLocal.registerEvent(1700, "org.wmloader.examples.grace/TickPayload")
+            WmLocal.subscribe(1700, 0, tick.handle)
             note("graceful-exit: работаю")
             return
         }
@@ -34,7 +38,7 @@ mod GracefulExit 1.0.0 @game(minecraft, 26.3) @side(both) {
 
     fun stop() -> void !io {
         if StdFs.exists("grace.conf") {
-            Wm.unsubscribe(1700, 0, tick.handle)
+            WmLocal.unsubscribe(1700, tick.handle)
             note("graceful-exit: выгружен ядром после работы, подписка снята")
             return
         }

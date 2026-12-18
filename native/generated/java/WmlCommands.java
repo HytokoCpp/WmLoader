@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 // Сгенерировано tools/gen_commands.py из api/commands.tsv — не править.
 package org.wmloader.core;
 

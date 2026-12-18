@@ -1,0 +1,16 @@
+pkg com.wml.local
+
+/// Обработчик собственного события: читает снимок мира через локальный мост и
+/// отправляет команду в JVM (по ней тест видит, что обработчик реально вызван).
+event LocalWatch on LocalPayload @prio(2) {
+    atomic var hits: u32 = 0
+
+    fun handle(e: LocalPayload) -> void !io {
+        val ticks: i64 = WmLocal.query(1)
+        hits = hits + 1
+        val seq: i32 = WmLocal.submit(1, ticks, 0 as i64)
+        if seq < 0 {
+            WmLocal.log(2, "localmod: submit отказал")
+        }
+    }
+}

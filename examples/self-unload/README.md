@@ -16,15 +16,15 @@
 
 ```
 mod/org/wmloader/examples/selfunload/
-  SelfUnload.wmMod    mod SelfUnload: on load start / on unload stop, подписка на тик
-  Wm.wmLink           мост: registerEvent, subscribe, unload (wml_unload_mod), log
-  TickPayload.wmData  нагрузка тика
-  GuardedTick.wmEvent event GuardedTick on TickPayload @prio(0) — условие «пора уходить»
+  SelfUnload.wmMod    mod SelfUnload: requires org.wmloader.api 1.0,
+                      registerEvent + setTickEvent + subscribe в on load
+  GuardedTick.wmEvent event GuardedTick on GameEvent @prio(0) — условие «пора уходить»
 neighbour/org/wmloader/examples/watchman/
   Watchman.wmMod, WatchmanTick.wmEvent, WatchmanPayload.wmData   сосед, который продолжает тикать
 ```
 
-Мост объявлен в пакете мода: `wml_unload_mod` в пакете `org.wmloader.api` пока нет.
+Мост — штатный `org.wmloader.api`: подписка (`Wm.registerEvent`/`Wm.subscribe`), раздача тика
+(`Wm.setTickEvent`) и выгрузка (`Wm.unload`).
 
 `id` мода в `Wm.unload` — **имя его каталога в `mods/`** (в selftest это `self-unload`):
 ядро ищет мод по `id`, а не по имени из `.wmMeta`.
@@ -32,9 +32,8 @@ neighbour/org/wmloader/examples/watchman/
 ## Собрать
 
 ```bash
-sed "s|@WMLOADER_LIB@|$PWD/build/native/libwmloader.dylib|g" \
-    examples/self-unload/mod/org/wmloader/examples/selfunload/Wm.wmLink > /tmp/Wm.wmLink
-WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build <копия mod> --out /tmp/self-unload
+export WRKMINE_STORE=/tmp/store      # пакет org.wmloader.api (компилятор >= 1.1.2)
+WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build examples/self-unload/mod --out /tmp/self-unload
 ```
 
 ## Проверить
@@ -51,9 +50,9 @@ Selftest грузит два мода (`self-unload` и `watchman`), отдаё�
 
 ```
 self-unload: старт, подписываюсь на тик
-self-unload: тик 1, всего 1
-self-unload: тик 2, всего 2
-self-unload: тик 3, всего 3
+self-unload: тик 1
+self-unload: тик 2
+self-unload: тик 3
 self-unload: условие выполнено, прошу выгрузку
 [wmloader] inf: выгрузка мода self-unload отложена до конца пампа
 self-unload: просьба принята, код 0

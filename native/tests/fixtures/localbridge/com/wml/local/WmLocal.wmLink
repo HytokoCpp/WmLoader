@@ -1,0 +1,24 @@
+pkg com.wml.local
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Сгенерировано tools/wm-link.sh для события com.wml.local/LocalPayload.
+// Это локальный мост: тот же C-символ ядра (`wml_subscribe2`), но обработчик
+// объявлен с типом payload'а этого мода — так мод со своим типом события может
+// подписаться без языковых доработок.
+// Когда в штатном `org.wmloader.api/Wm` появится обобщённый `subscribe`,
+// замените этот блок на `use org.wmloader.api -> Wm`.
+
+native WmLocal from "/tmp/wmlo3-b3/libwmloader.dylib" 1.0 @abi(c) {
+    pub fun subscribe(eventId: i32, prio: i32, handler: (LocalPayload) -> void) -> i32 @native("wml_subscribe2") !io
+    pub fun unsubscribe(eventId: i32, handler: (LocalPayload) -> void) -> i32 @native("wml_unsubscribe2") !io
+    pub fun registerEvent(eventId: i32, typeName: str) -> i32 @native("wml_register_event2") !io
+    pub fun setTickEvent(eventId: i32) -> i32 @native("wml_set_tick_event") !io
+    pub fun query(key: i32) -> i64 @native("wml_query_v") !io
+    pub fun queryF64(key: i32) -> f64 @native("wml_query_f64_v") !io
+    pub fun submit(desc: i32, a: i64, b: i64) -> i32 @native("wml_submit3") !io
+    pub fun takeResult(seq: i64) -> i64 @native("wml_take_result_v") !io
+    pub fun takeStatus(seq: i64) -> i32 @native("wml_take_status_v") !io
+    pub fun unload(modId: str) -> i32 @native("wml_unload_mod2") !io
+    pub fun log(level: i32, text: str) -> void @native("wml_log2") !io
+}

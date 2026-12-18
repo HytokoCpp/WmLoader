@@ -16,11 +16,8 @@ Minecraft: Java-сторона раз в тик заполняет кадр и �
 
 ```
 mod/org/wmloader/examples/readworld/
-  ReadWorld.wmMod      mod ReadWorld: on load / on unload
-  Wm.wmLink            мост: query (wml_query), queryF64 (wml_query_f64)
-  I64Box.wmClass       приёмник целого поля: первый байт = int64_t*
-  F64Box.wmClass       приёмник вещественного поля: первый байт = double*
-  Keys.wmClass         ключи снимка (player_present=8, day_time=3, px=20, py=21, pz=22)
+  ReadWorld.wmMod      mod ReadWorld: requires org.wmloader.api 1.0
+  Keys.wmClass         ключи снимка (tick=1, player_present=8, day_time=3, px=20, py=21, pz=22)
   TickPayload.wmData   нагрузка тика
   WorldRead.wmEvent    event WorldRead on TickPayload @prio(0)
 ```
@@ -31,19 +28,21 @@ mod/org/wmloader/examples/readworld/
 `snapshot.gen.h`). Позиция игрока там `f64`, время суток — `i64`, поэтому нужны обе функции:
 `wml_query` и `wml_query_f64`.
 
-Приёмник один (`pos: F64Box`), а не три: ядро создаёт **свой объект на каждое поле** события
-(это проверяет пример `multi-field`), так что три `F64Box` тоже работали бы — здесь просто не
-плодим объекты. Значения забираем в локальные переменные сразу после чтения (`val x = pos.value`),
-потому что следующий `queryF64` перепишет приёмник.
+Значения забираем в локальные переменные сразу после чтения: `Wm.queryF64` отдаёт само число,
+приёмников больше нет — обёртки `wml_query_v`/`wml_query_f64_v` в ядре появились как раз для
+того, чтобы моду не нужен был указатель.
 
 ## Собрать
 
+Мод зависит от пакета API, поэтому сначала он в store (собран компилятором ≥ 1.1.2):
+
 ```bash
-sed "s|@WMLOADER_LIB@|$PWD/build/native/libwmloader.dylib|g" \
-    examples/read-world/mod/org/wmloader/examples/readworld/Wm.wmLink > /tmp/Wm.wmLink
-WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build <копия mod> --out /tmp/read-world
+export WRKMINE_STORE=/tmp/store           # пакет org.wmloader.api из этого каталога
+WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build examples/read-world/mod --out /tmp/read-world
 # → /tmp/read-world/libReadWorld.dylib, /tmp/read-world/ReadWorld.wmMeta
 ```
+
+Как положить пакет API в store — см. `examples/self-subscribe/README.md`, раздел «Собрать».
 
 ## Проверить
 
@@ -61,11 +60,11 @@ WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build <копия mod> --out /tmp
 ```
 read-world: готов, читаю снимок мира в тике
 кадр 1 опубликован (tick снимка 1)
-read-world: тик 1, игрок в (128.5, 64, -300.25), время 6000, чтение #1
+read-world: тик 1, игрок в (128.5, 64, -300.25), время 6000, кадр 1, чтение #1
 кадр 2 опубликован (tick снимка 2)
-read-world: тик 2, игрок в (129.75, 64, -299.5), время 6020, чтение #2
+read-world: тик 2, игрок в (129.75, 64, -299.5), время 6020, кадр 2, чтение #2
 кадр 3 опубликован (tick снимка 3)
-read-world: тик 3, локального игрока в кадре нет
+read-world: тик 3, локального игрока в кадре нет (кадр 3)
 read-world: выгружен
 ```
 
@@ -73,7 +72,7 @@ read-world: выгружен
 
 | Шаг | Статус |
 |---|---|
-| сборка `wrkmine build` (WrkMine 1.1.4 из тега, WMTA/3) | проверено `selftest.sh` |
+| сборка `wrkmine build` (WrkMine 1.1.4 из тега, WMTA/3) + `requires org.wmloader.api` | проверено `selftest.sh` |
 | чтение `player_present`, `day_time`, `px/py/pz` из опубликованного кадра | проверено: значения совпадают с кадром |
 | кадр без игрока | проверено: «локального игрока в кадре нет» |
 | чтение живого кадра в клиенте | **не проверено**: кадр пока публикует только тест; заработает, когда Java-сторона начнёт собирать снимок в тике (M2/M3). Адреса чтения при этом не меняются |

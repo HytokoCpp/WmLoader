@@ -1,12 +1,28 @@
 pkg com.wml.bridge
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use org.wmloader.api 1.0 -> GameEvent
+use org.wmloader.api 1.0 -> Wm
 
+/// Обработчик через мост: читает снимок мира (`Wm.query`) и `Wm.queryF64`,
+/// пишет результат в событие, а также проверяет `Wm.takeStatus` на свежий запрос.
 event BridgeWatch on GameEvent @prio(3) {
     atomic var seen: u32 = 0
 
     fun handle(e: GameEvent) -> void !io {
         seen = seen + 1
-        e.value = seen as i64
+        val ticks: i64 = Wm.query(1)
+        val rain: f64 = Wm.queryF64(42)
+        val seq: i32 = Wm.submit(1, 20 as i64, 22 as i64)
+        val status: i32 = Wm.takeStatus(seq as i64)
+        if status == -16 {
+            // ответа ещё нет — это нормально на первом тике
+            e.cancelled = 0
+        }
+        e.value = ticks
+        if rain > 0.0 {
+            e.value = e.value + 1000
+        }
     }
 }

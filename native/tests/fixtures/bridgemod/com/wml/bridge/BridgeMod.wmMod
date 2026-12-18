@@ -1,4 +1,6 @@
 pkg com.wml.bridge
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use org.wmloader.api 1.0 -> Wm
 
@@ -12,6 +14,7 @@ mod BridgeMod 1.0.0 @game(wmloader, 26.3) @side(both) {
 
     fun register() -> void !io {
         Wm.registerEvent(1300, "org.wmloader.api/GameEvent")
+        Wm.setTickEvent(1300)
         Wm.subscribe(1300, 3, guard.handle)
         Wm.log(1, "bridgemod: подписка через мост")
     }

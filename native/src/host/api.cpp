@@ -600,6 +600,43 @@ int32_t wml_mod_get(int32_t index, wml_mod_info* out) {
     return WML_OK;
 }
 
+// ── мостовые обёртки без out-параметров (для .wmLink модов) ─────────────
+// Мод не может передать out-указатель, поэтому значения возвращаются напрямую,
+// а «нет данных» — нулём (свежесть кадра мод проверяет по полю `tick`).
+
+int64_t wml_query_v(int32_t key) {
+    std::int64_t value = 0;
+    return wml_query(key, &value) == WML_OK ? value : 0;
+}
+
+double wml_query_f64_v(int32_t key) {
+    double value = 0.0;
+    return wml_query_f64(key, &value) == WML_OK ? value : 0.0;
+}
+
+int64_t wml_take_result_v(int64_t seq) {
+    std::int32_t status = 0;
+    std::int64_t value = 0;
+    return wml_take_result(seq, &status, &value) == WML_OK ? value : 0;
+}
+
+int32_t wml_take_status_v(int64_t seq) {
+    // PEEK: слот не обнуляется. 0 — ответ есть, WML_ERR_STATE (-16) — ответа нет.
+    // Значение забирает только wml_take_result_v (он и обнуляет слот).
+    std::int32_t status = 0;
+    std::int32_t aux = 0;
+    std::int64_t value = 0;
+    if (!wml::Ring::instance().peekReply(static_cast<std::uint64_t>(seq), status, aux, value)) {
+        return WML_ERR_STATE;
+    }
+    return status;
+}
+
+int32_t wml_unload_mod2(const char* mod_id, int64_t len) {
+    if (mod_id == nullptr || len <= 0) return WML_ERR_INVALID;
+    return wml_unload_mod(std::string(mod_id, static_cast<std::size_t>(len)).c_str());
+}
+
 int32_t wml_unload_mod(const char* mod_id) {
     if (mod_id == nullptr) return WML_ERR_INVALID;
     std::string id = mod_id;

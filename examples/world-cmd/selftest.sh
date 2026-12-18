@@ -17,8 +17,8 @@ wml_prepare "world-cmd"
 rm -rf "$wml_work/build" "$wml_work/mods" "$wml_work/log"
 mkdir -p "$wml_work/mods/world-cmd" || wml_die "нет каталога mods"
 
-wml_stage_mod "$here/mod"
-wml_build_mod "$wml_mod_src" "$wml_work/build"
+wml_ensure_api_store                       # пакет API в store (компилятор >= 1.1.2)
+wml_build_mod "$here/mod" "$wml_work/build"
 
 lib="$wml_work/build/libWorldCmd.dylib"
 meta="$wml_work/build/WorldCmd.wmMeta"
@@ -55,7 +55,7 @@ answers=$(grep -c '^JVM ответила: seq=.* status=0 value=42$' "$wml_work/
     wml_die "ответов Java меньше 4: $answers"
 wml_ok "ответ Java: wml_execute + wml_complete ($answers раз, value=42)"
 
-grep -q 'world-cmd: ответ #1 на запрос 1: status 0, значение 42' "$wml_work/log" ||
+grep -q 'world-cmd: ответ #1 на запрос 1: значение 42' "$wml_work/log" ||
     wml_die "мод не забрал ответ на первый запрос"
 wml_ok "take_result: мод забрал ответ по номеру запроса"
 

@@ -1,4 +1,6 @@
 pkg com.wml.multi
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use org.wmloader.api 1.0 -> GameEvent
 

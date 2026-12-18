@@ -1,9 +1,0 @@
-pkg org.wmloader.examples.worldcmd
-
-// SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: PolyForm-Strict-1.0.0
-
-/// Приёмник статуса ответа: первый байт класса — ровно `i32* out_status`.
-class StatusBox {
-    pub var status: i32 = 0
-}

@@ -1,9 +1,0 @@
-pkg org.wmloader.examples.readworld
-
-// SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: PolyForm-Strict-1.0.0
-
-/// Приёмник вещественного поля: первый байт класса — ровно `double*`.
-class F64Box {
-    pub var value: f64 = 0.0
-}

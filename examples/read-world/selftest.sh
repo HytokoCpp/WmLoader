@@ -16,8 +16,8 @@ wml_prepare "read-world"
 rm -rf "$wml_work/build" "$wml_work/mods" "$wml_work/log"
 mkdir -p "$wml_work/mods/read-world" || wml_die "нет каталога mods"
 
-wml_stage_mod "$here/mod"
-wml_build_mod "$wml_mod_src" "$wml_work/build"
+wml_ensure_api_store                       # пакет API в store (компилятор >= 1.1.2)
+wml_build_mod "$here/mod" "$wml_work/build"
 
 lib="$wml_work/build/libReadWorld.dylib"
 meta="$wml_work/build/ReadWorld.wmMeta"
@@ -48,15 +48,15 @@ frames=$(grep -c '^кадр .* опубликован' "$wml_work/log")
     wml_die "опубликовано $frames кадр(ов) вместо 3"
 wml_ok "хост опубликовал 3 кадра снимка (begin → set → commit)"
 
-grep -q 'read-world: тик 1, игрок в (128.5, 64, -300.25), время 6000, чтение #1' "$wml_work/log" ||
+grep -q 'read-world: тик 1, игрок в (128.5, 64, -300.25), время 6000, кадр 1, чтение #1' "$wml_work/log" ||
     wml_die "мод не прочитал позицию и время из первого кадра"
 wml_ok "мод прочитал кадр 1: (128.5, 64, -300.25), время 6000"
 
-grep -q 'read-world: тик 2, игрок в (129.75, 64, -299.5), время 6020, чтение #2' "$wml_work/log" ||
+grep -q 'read-world: тик 2, игрок в (129.75, 64, -299.5), время 6020, кадр 2, чтение #2' "$wml_work/log" ||
     wml_die "мод не прочитал второй кадр"
 wml_ok "мод прочитал кадр 2: (129.75, 64, -299.5), время 6020"
 
-grep -q 'read-world: тик 3, локального игрока в кадре нет' "$wml_work/log" ||
+grep -q 'read-world: тик 3, локального игрока в кадре нет (кадр 3)' "$wml_work/log" ||
     wml_die "мод не заметил, что в кадре нет игрока"
 wml_ok "кадр без игрока: мод не выдумывает координаты"
 

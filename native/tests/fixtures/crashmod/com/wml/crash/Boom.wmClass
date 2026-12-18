@@ -1,4 +1,6 @@
 pkg com.wml.crash
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 /// Мод, который намеренно падает: рекурсия без выхода даёт переполнение стека
 /// (SIGSEGV). Ядро обязано поймать это, выключить мод и оставить остальные живыми.

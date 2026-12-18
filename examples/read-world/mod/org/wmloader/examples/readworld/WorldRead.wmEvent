@@ -4,56 +4,37 @@ pkg org.wmloader.examples.readworld
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use std.io -> note
+use org.wmloader.api -> Wm
 
 // Чтение снимка мира из обработчика тика: ядро отдаёт последний опубликованный
-// кадр, целиком старый или целиком новый — «рваных» значений мод не увидит.
-// Ключи — из Keys (WmlSnapshot).
+// кадр целиком — старый или новый, «рваных» значений мод не увидит.
 //
-// Приёмники: `present`, `dayTime` (i64) и один `pos` (f64) на три координаты.
-// Ядро создаёт свой объект на каждое ссылочное поле (см. пример multi-field),
-// поэтому три F64Box тоже работали бы; один — чтобы не плодить объекты.
-// Значения забираем в локальные переменные сразу после чтения: следующий
-// queryF64 перепишет приёмник.
+// Мост — штатный пакет `org.wmloader.api`: `Wm.query`/`Wm.queryF64` возвращают
+// значение напрямую, 0 значит «данных нет» (нет кадра или поле нулевое),
+// поэтому «публиковался ли кадр» проверяем по ключу `tick`.
 event WorldRead on TickPayload @prio(0) {
     val keys: Keys
-    val present: I64Box
-    val dayTime: I64Box
-    val pos: F64Box
 
     atomic var reads: u32 = 0
 
     fun handle(e: TickPayload) -> void !io {
         reads = reads + 1
 
-        if Wm.query(keys.playerPresent, present) != 0i32 {
+        val frame = Wm.query(keys.tick)
+        if frame == 0i64 {
             note("read-world: снимок мира ещё не публиковался")
             return
         }
-        if present.value == 0i64 {
-            note("read-world: тик {e.tick}, локального игрока в кадре нет")
-            return
-        }
-        if Wm.query(keys.dayTime, dayTime) != 0i32 {
-            note("read-world: в кадре нет поля day_time")
+        if Wm.query(keys.playerPresent) == 0i64 {
+            note("read-world: тик {e.tick}, локального игрока в кадре нет (кадр {frame})")
             return
         }
 
-        if Wm.queryF64(keys.px, pos) != 0i32 {
-            note("read-world: в кадре нет позиции игрока (px)")
-            return
-        }
-        val x = pos.value
-        if Wm.queryF64(keys.py, pos) != 0i32 {
-            note("read-world: в кадре нет позиции игрока (py)")
-            return
-        }
-        val y = pos.value
-        if Wm.queryF64(keys.pz, pos) != 0i32 {
-            note("read-world: в кадре нет позиции игрока (pz)")
-            return
-        }
-        val z = pos.value
+        val dayTime = Wm.query(keys.dayTime)
+        val x = Wm.queryF64(keys.px)
+        val y = Wm.queryF64(keys.py)
+        val z = Wm.queryF64(keys.pz)
 
-        note("read-world: тик {e.tick}, игрок в ({x}, {y}, {z}), время {dayTime.value}, чтение #{reads}")
+        note("read-world: тик {e.tick}, игрок в ({x}, {y}, {z}), время {dayTime}, кадр {frame}, чтение #{reads}")
     }
 }

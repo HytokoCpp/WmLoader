@@ -11,12 +11,16 @@ use std.io -> note
 //
 // События привязывает хост: тик — `wml_set_tick_event(1004)`, использование —
 // `wml_bind_event2(1100, "org.wmloader.examples.lantern/UseEvent", NULL)`.
+//
+// Мост `WmLocal` — сгенерированный (`tools/wm-link.sh --event
+// org.wmloader.examples.lantern/TickPayload`): у мода свой payload тика, а
+// `org.wmloader.api/Wm.subscribe` принимает только `(GameEvent) -> void`.
 mod Lantern 1.0.0 @game(minecraft, 26.3) @side(client) {
     on load ready
     on unload bye
 
     fun ready() -> void !io !mut {
-        Wm.registerEvent(1004, "org.wmloader.examples.lantern/TickPayload")
+        WmLocal.registerEvent(1004, "org.wmloader.examples.lantern/TickPayload")
         note("lantern: готов, пыль жжёт по ночам, кулдаун {LanternState.cooldownTotal()} тиков")
     }
 

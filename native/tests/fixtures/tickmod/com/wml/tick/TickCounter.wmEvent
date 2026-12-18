@@ -1,4 +1,6 @@
 pkg com.wml.tick
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 /// Счётчик тиков: состояние живёт в экземпляре события (ядро создаёт его по
 /// `instanceSize` и вызывает wm_new, поэтому инициализаторы работают).

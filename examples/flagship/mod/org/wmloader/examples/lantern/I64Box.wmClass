@@ -1,9 +1,0 @@
-pkg org.wmloader.examples.lantern
-
-// SPDX-FileCopyrightText: 2026 Hytoko_cpp
-// SPDX-License-Identifier: PolyForm-Strict-1.0.0
-
-/// Приёмник: целое поле снимка. Первый байт класса — ровно тот указатель, которого ждёт ядро.
-class I64Box {
-    pub var value: i64 = 0
-}

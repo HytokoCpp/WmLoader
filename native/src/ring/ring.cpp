@@ -267,6 +267,16 @@ int32_t Ring::reply(std::uint64_t seq, int32_t status, int32_t aux, int64_t valu
     return WML_OK;
 }
 
+bool Ring::peekReply(std::uint64_t seq, int32_t& status, int32_t& aux, int64_t& value) const {
+    std::uint8_t* slot = replySlot(seq);
+    if (slot == nullptr) return false;
+    if (readAtomic(slot + 0x00) != seq) return false;
+    std::memcpy(&status, slot + 0x08, 4);
+    std::memcpy(&aux, slot + 0x0C, 4);
+    std::memcpy(&value, slot + 0x10, 8);
+    return true;
+}
+
 bool Ring::takeReply(std::uint64_t seq, int32_t& status, int32_t& aux, int64_t& value) {
     std::uint8_t* slot = replySlot(seq);
     if (slot == nullptr) return false;

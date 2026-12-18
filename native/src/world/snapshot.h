@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 // Снимок мира для модов: Java обновляет его в тике, моды читают из кеша.
 //
 // Никаких синхронных вызовов «нативно → Java»: игра пишет значения снимка

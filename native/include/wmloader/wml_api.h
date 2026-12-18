@@ -227,6 +227,13 @@ int32_t wml_unload_all(void);
 // исполняемой библиотеки уронил бы процесс. Из обычного кода выполняется сразу.
 int32_t wml_unload_mod(const char* mod_id);
 
+// ── мостовые обёртки для .wmLink (без out-параметров) ────────────────────
+int64_t wml_query_v(int32_t key);          // значение снимка или 0
+double wml_query_f64_v(int32_t key);       // вещественное поле или 0.0
+int64_t wml_take_result_v(int64_t seq);    // значение ответа или 0
+int32_t wml_take_status_v(int64_t seq);    // статус ответа или WML_ERR_STATE
+int32_t wml_unload_mod2(const char* mod_id, int64_t len);  // выгрузка по str
+
 // Вызов экспорта мода по разобранной сигнатуре.
 //  symbol    — "wm$<pkg>$<Type>$<member>" (self добавляется ядром)
 //  signature — текст из .wmMeta: "(Small, u32) -> i32"

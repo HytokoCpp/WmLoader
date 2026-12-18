@@ -16,7 +16,7 @@
 ```
 mod/org/wmloader/examples/grace/
   GracefulExit.wmMod   mod GracefulExit: on load start / on unload stop
-  Wm.wmLink            мост: registerEvent, subscribe, unsubscribe
+  WmLocal.wmLink       мост, сгенерированный tools/wm-link.sh под свой payload
   GraceTick.wmEvent    event GraceTick on TickPayload @prio(0) — обычная работа
   TickPayload.wmData   нагрузка тика
 neighbour/org/wmloader/examples/neighbour/
@@ -29,8 +29,17 @@ neighbour/org/wmloader/examples/neighbour/
 ставит обработчик. У погашенного мода подписки нет, поэтому тики в него не приходят: по
 событию 1700 в логе только `EVENT_RESULT … handled=0`, а у работающего — `handled=1`.
 
-Мост объявлен в пакете мода: у мода своё событие `TickPayload`, а `Wm.subscribe` из
-`org.wmloader.api` принимает обработчик только для `GameEvent`.
+Мост — сгенерированный: у мода своё событие `TickPayload`, а штатный `Wm.subscribe` из
+`org.wmloader.api` принимает только `(GameEvent) -> void`. Одна команда пишет `WmLocal.wmLink`
+в пакет мода:
+
+```bash
+tools/wm-link.sh --event org.wmloader.examples.grace/TickPayload \
+                 --out examples/graceful-exit/mod/org/wmloader/examples/grace/
+```
+
+Файл в репозитории лежит с плейсхолдером `@WMLOADER_LIB@` (его подставляет установщик или
+selftest); с `--loader /путь/libwmloader.dylib` генератор запишет путь сразу.
 
 Именно поэтому флаг «я работаю» не живёт в `mount`-классе мода: обработчик получает **свой**
 экземпляр класса (ядро создаёт объект на каждое ссылочное поле события), а не тот, который
@@ -39,9 +48,10 @@ neighbour/org/wmloader/examples/neighbour/
 ## Собрать
 
 ```bash
-sed "s|@WMLOADER_LIB@|$PWD/build/native/libwmloader.dylib|g" \
-    examples/graceful-exit/mod/org/wmloader/examples/grace/Wm.wmLink > /tmp/Wm.wmLink
-WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build <копия mod> --out /tmp/graceful-exit
+cp -R examples/graceful-exit/mod /tmp/grace-src
+sed -i '' "s|@WMLOADER_LIB@|$PWD/build/native/libwmloader.dylib|g" \
+    /tmp/grace-src/org/wmloader/examples/grace/WmLocal.wmLink
+WRKMINE_STDLIB=/path/to/WrkMine/stdlib wrkmine build /tmp/grace-src --out /tmp/graceful-exit
 ```
 
 ## Проверить

@@ -4,36 +4,36 @@ pkg org.wmloader.examples.worldcmd
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use std.io -> note
+use org.wmloader.api -> Wm
 
 // Цикл «спросил игру — забрал ответ» на каждом тике:
-//   * если есть неотвеченный запрос (`seq != 0`), пробуем забрать ответ
-//     (`Cmd.takeResult`); ответа ещё нет — ядро вернёт отрицательный код, и
-//     ничего не ломается;
+//   * если есть неотвеченный запрос (`seq != 0`), забираем ответ
+//     (`Wm.takeResult`); 0 — ответа ещё нет, поэтому и ждём следующего тика;
 //   * затем, если запросов в полёте нет, отправляем новый: `wml.echo(40, 2)` —
-//     дескриптор 1 таблицы команд ядра, он складывает два аргумента.
+//     дескриптор 1 таблицы команд ядра, складывает два аргумента.
+//
+// Мост — штатный пакет `org.wmloader.api` (`Wm.submit` + `Wm.takeResult`).
 event CmdTick on TickPayload @prio(0) {
-    val status: StatusBox
-    val value: ValueBox
-
-    atomic var seq: i32 = 0
+    atomic var seq: i64 = 0
     atomic var answered: u32 = 0
 
     fun handle(e: TickPayload) -> void !io {
-        if seq != 0i32 {
-            if Cmd.takeResult(seq, status, value) == 0i32 {
+        if seq != 0i64 {
+            val value = Wm.takeResult(seq)
+            if value != 0i64 {
                 answered = answered + 1
-                note("world-cmd: ответ #{answered} на запрос {seq}: status {status.status}, значение {value.value}")
-                seq = 0i32
+                note("world-cmd: ответ #{answered} на запрос {seq}: значение {value}")
+                seq = 0i64
             }
         }
 
-        if seq != 0i32 {
+        if seq != 0i64 {
             return
         }
 
-        val sent = Cmd.submit(1i32, 40i64, 2i64)
+        val sent = Wm.submit(1i32, 40i64, 2i64)
         if sent > 0i32 {
-            seq = sent
+            seq = sent as i64
             note("world-cmd: тик {e.tick}, запрос {seq} → wml.echo(40, 2)")
         } else {
             note("world-cmd: тик {e.tick}, команду поставить не удалось: {sent}")

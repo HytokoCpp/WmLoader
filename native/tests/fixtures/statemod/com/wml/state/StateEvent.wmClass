@@ -1,4 +1,6 @@
 pkg com.wml.state
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 /// Payload-класс события: у него тоже есть ссылочное поле, которое ядро должно
 /// инициализировать, иначе обработчик (и читатель payload) получит null.

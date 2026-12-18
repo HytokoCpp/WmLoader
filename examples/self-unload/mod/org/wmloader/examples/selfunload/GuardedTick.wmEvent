@@ -4,18 +4,20 @@ pkg org.wmloader.examples.selfunload
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
 use std.io -> note
+use org.wmloader.api -> GameEvent
 
-// Условие «пора уходить» — третий тик. Мод просит ядро выгрузить себя и
+// Условие «пора уходить» — третий тик (считаем сами: штатный тик приходит как
+// `GameEvent`, полей кадра у него нет). Мод просит ядро выгрузить себя и
 // возвращается из обработчика; ядро исполнит выгрузку на границе пампа.
-event GuardedTick on TickPayload @prio(0) {
+event GuardedTick on GameEvent @prio(0) {
     atomic var ticks: u32 = 0
     atomic var leaving: u32 = 0
 
-    fun handle(e: TickPayload) -> void !io {
+    fun handle(e: GameEvent) -> void !io {
         ticks = ticks + 1
-        note("self-unload: тик {e.tick}, всего {ticks}")
+        note("self-unload: тик {ticks}")
 
-        if e.tick < 3u32 {
+        if ticks < 3u32 {
             return
         }
         if leaving != 0u32 {

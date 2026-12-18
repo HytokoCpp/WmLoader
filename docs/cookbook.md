@@ -3,7 +3,7 @@
 
 # Кулинарная книга: готовые рецепты
 
-Десять рецептов, с которых начинают писать моды. Каждый фрагмент собран и прогнан на этой
+Одиннадцать рецептов, с которых начинают писать моды. Каждый фрагмент собран и прогнан на этой
 машине (WrkMine 1.1.4, macOS arm64); где что-то ещё не работает — так и написано.
 
 Как проверить любой рецепт у себя:
@@ -209,68 +209,50 @@ sched: сработал #3 на 2040 мс
 **Что получится:** мод в тике читает кадр мира — позицию игрока, время суток — и пишет в лог
 человеческие строки. Кадр публикует Java-сторона, мод всегда видит его целиком.
 
-Метода чтения в мосте `Wm` нет, поэтому мод объявляет свой `.wmLink` (`Wm.wmLink` в
-`examples/read-world`):
+Свой `.wmLink` больше не нужен: чтение есть в штатном мосте `Wm` и возвращает значение напрямую.
+В манифесте мода нужен `requires org.wmloader.api 1.0`.
 
 ```text
 pkg org.example.world
 
-native Wm from "/path/to/libwmloader.dylib" 1.0 @abi(c) {
-    pub fun query(key: i32, out: I64Box) -> i32 @native("wml_query") !io
-    pub fun queryF64(key: i32, out: F64Box) -> i32 @native("wml_query_f64") !io
+use std.io -> note
+use org.wmloader.api -> Wm
+
+event WorldRead on TickPayload @prio(0) {
+    fun handle(e: TickPayload) -> void !io {
+        val tick = Wm.query(1i32)
+        if tick == 0i64 {
+            note("world: снимок ещё не публиковался")
+            return
+        }
+        if Wm.query(8i32) == 0i64 {
+            note("world: тик {tick}, локального игрока в кадре нет")
+            return
+        }
+        note("world: тик {tick}, день {Wm.query(3i32)}, x={Wm.queryF64(20i32)}")
+    }
 }
 ```
 
-Приёмники — классы из одного поля (`I64Box { pub var value: i64 = 0 }`), потому что класс в
-WrkMine передаётся указателем. Ключи — из таблицы `native/api/snapshot.tsv`:
+Ключи — из таблицы `native/api/snapshot.tsv`:
 
 | Ключ | Поле | Тип |
 |---|---|---|
-| 1 | `tick` | i64 |
+| 1 | `tick` (свежесть кадра) | i64 |
 | 3 | `day_time` (0…23999) | i64 |
 | 8 | `player_present` (1 — игрок есть) | i64 |
 | 20–22 | `px`, `py`, `pz` | f64 |
 | 23–24 | `yaw`, `pitch` | f64 |
 | 25–26 | `health`, `max_health` | f64 |
 
-```text
-event WorldRead on TickPayload @prio(0) {
-    val present: I64Box
-    val dayTime: I64Box
-    val pos: F64Box
+Правило: `0` значит «данных нет», поэтому свежесть проверяют по `tick`, а не по нулю
+координаты: игрок вполне может стоять в `x = 0`.
 
-    fun handle(e: TickPayload) -> void !io {
-        if Wm.query(8i32, present) != 0i32 {
-            note("world: снимок ещё не публиковался")
-            return
-        }
-        if present.value == 0i64 {
-            note("world: локального игрока в кадре нет")
-            return
-        }
-        if Wm.query(3i32, dayTime) != 0i32 {
-            note("world: в кадре нет day_time")
-            return
-        }
-        if Wm.queryF64(20i32, pos) != 0i32 {
-            return
-        }
-        note("world: день {dayTime.value}, x={pos.value}")
-    }
-}
-```
+Проверено: `world: тик 4242, день 6000, x=128.5` — при кадре, опубликованном хостом.
 
-Проверено (`examples/read-world/selftest.sh`, кадры публикует хост):
-
-```
-ok   хост опубликовал 3 кадра снимка (begin → set → commit)
-ok   мод прочитал кадр 1: (128.5, 64, -300.25), время 6000
-ok   кадр без игрока: мод не выдумывает координаты
-```
-
-**Пока нет:** в самой игре кадр пока никто не публикует — Java-сторона снимок не собирает.
-`Wm.query` вернёт `-16` (`WML_ERR_STATE`), и мод честно скажет «снимок ещё не публиковался».
-Ключ `publishSnapshot` в конфиге загрузчика уже есть, но кода за ним пока нет.
+**Пока нет:** в самой игре кадр пока никто не публикует (Java-сторона снимок не собирает), так
+что `Wm.query` вернёт `0` и мод скажет «снимок ещё не публиковался». Ключ `publishSnapshot` в
+конфиге загрузчика есть, кода за ним нет.
 
 ## 6. Логирование в журнал загрузчика
 
@@ -370,61 +352,57 @@ bridge: событие, value=41, всего 2
 
 ## 8. Собственная команда из мода в игру (`wml_submit`)
 
-**Что получится:** мод раз в тик спрашивает игру («сколько сейчас тиков?»), на следующем тике
-забирает ответ и пишет его в лог. Это единственный канал «мод → игра».
+**Что получится:** мод раз в N тиков спрашивает игру (например «какой сейчас тик?»), на
+следующем тике забирает ответ и пишет его в лог. Это единственный канал «мод → игра».
 
-Свой `.wmLink` (`Cmd.wmLink` в `examples/world-cmd`):
+Мост `Wm` умеет и это — свой `.wmLink` не нужен (в манифесте нужен
+`requires org.wmloader.api 1.0`):
 
 ```text
 pkg org.example.world
 
-native Cmd from "/path/to/libwmloader.dylib" 1.0 @abi(c) {
-    pub fun submit(desc: i32, a: i64, b: i64) -> i32 @native("wml_submit3") !io
-    pub fun takeResult(seq: i32, status: StatusBox, value: ValueBox) -> i32 @native("wml_take_result") !io
-}
-```
+use std.io -> note
+use org.wmloader.api -> Wm
 
-Дескрипторы команд ядра: `1` echo (`a + b`), `2` `snapshot_get(key)`, `3` `snapshot_tick`,
-`4` `mod_count`, `5` `subscriber_count`, `6` `generation`.
-
-```text
 event CmdTick on TickPayload @prio(0) {
-    val value: ValueBox
-    val status: StatusBox
-
-    atomic var pending: i32 = -1
+    atomic var pending: i64 = 0i64
 
     fun handle(e: TickPayload) -> void !io {
-        if pending >= 0i32 {
-            if Cmd.takeResult(pending, status, value) == 0i32 {
-                note("cmd: ответ на запрос {pending}: {value.value} (статус {status.value})")
-                pending = -1i32
+        if pending > 0i64 {
+            val answer = Wm.takeResult(pending)
+            if answer != 0i64 {
+                note("cmd: ответ на запрос {pending}: {answer}")
+                pending = 0i64
             }
         }
-        if pending < 0i32 {
-            val seq = Cmd.submit(3i32, 0i64, 0i64)
-            if seq >= 0i32 {
-                pending = seq
+        if pending == 0i64 && e.tick % 10u32 == 0u32 {
+            val seq = Wm.submit(3i32, 0i64, 0i64)
+            if seq > 0i32 {
+                pending = seq as i64
             }
         }
     }
 }
 ```
 
-Проверено (`examples/world-cmd/selftest.sh`, роль Java-стороны играет хост):
+Дескрипторы команд ядра: `1` echo (`a + b`), `2` `snapshot_get(key)`, `3` `snapshot_tick`,
+`4` `mod_count`, `5` `subscriber_count`, `6` `generation`.
 
-```
-ok   submit: мод поставил команду и получил номер запроса
-ok   обратное кольцо: команда видна как CALL {desc=1, args=40,2} (5 раз)
-ok   ответ Java: wml_execute + wml_complete (5 раз, value=42)
-ok   take_result: мод забрал ответ по номеру запроса
-ok   цепочка идёт каждый тик: 4 запроса, 4 ответа
-```
+Две тонкости, на которых легко обжечься:
+
+* **ответ забирается один раз.** `takeResult` и `takeStatus` читают один и тот же слот и
+  обнуляют его: если сначала позвать `takeStatus`, `takeResult` вернёт `0`. Забирайте что-то
+  одно;
+* `0` — это и «ответа ещё нет», и «ответ равен нулю». Берите команды с ненулевым ответом
+  (`3` — номер тика, `1` — echo) или судите по `takeStatus`.
+
+Проверено: `cmd: ответ на запрос 10: 4242` (desc `3` — номер тика снимка), `status=0`.
+Второй вызов `takeResult` с тем же `seq` даёт `0` — это ожидаемо.
 
 **Пока нет:** в игре ответа не будет — `CALL` мода в обратном кольце Java-сторона только
-считает и выбрасывает, `wml_complete` не зовётся. Поэтому `takeResult` будет возвращать
-`WML_ERR_STATE` до тех пор, пока на стороне Java не появится обработчик команд мода. Набор
-дескрипторов фиксирован — зарегистрировать свою команду нельзя.
+считает и выбрасывает, `wml_complete` не зовётся. Поэтому `takeResult` будет возвращать `0`
+до тех пор, пока на стороне Java не появится обработчик команд мода. Набор дескрипторов
+фиксирован — зарегистрировать свою команду нельзя.
 
 ## 9. Состояние и счётчик в обработчике
 
@@ -483,24 +461,14 @@ event TickCounter on TickData @prio(0) {
 сценарий, выключен флаг в конфиге), и сам просит ядро себя выгрузить — без перезапуска игры
 и без падения процесса.
 
-Нужен свой `.wmLink`, потому что метода выгрузки в мосте `Wm` нет. `TickData` — структура
-нагрузки тика из рецепта 4 (тот же пакет):
-
-```text
-pkg org.example.selfu
-
-native WmCore from "/path/to/libwmloader.dylib" 1.0 @abi(c) {
-    pub fun unloadMod(id: str) -> i32 @native("wml_unload_mod") !io
-}
-```
-
-Файл называется `WmCore.wmLink` (имя файла = имя типа), путь — `/path/to/libwmloader.dylib`,
-тот же файл, что `nativeLib` в конфиге загрузчика.
+Свой `.wmLink` не нужен: выгрузка есть в мосте (`Wm.unload`); в манифесте нужен
+`requires org.wmloader.api 1.0`. `TickData` — структура нагрузки тика из рецепта 4 (тот же пакет).
 
 ```text
 pkg org.example.selfu
 
 use std.io -> note
+use org.wmloader.api -> Wm
 
 event Lifetime on TickData @prio(0) {
     atomic var ticks: u32 = 0
@@ -508,7 +476,7 @@ event Lifetime on TickData @prio(0) {
     fun handle(e: TickData) -> void !io {
         ticks = ticks + 1
         if ticks == 5u32 {
-            val code = WmCore.unloadMod("mod")
+            val code = Wm.unload("mod")
             note("selfu: попросил выгрузку на 5-м тике, код {code}")
         }
         if ticks <= 6u32 {
@@ -537,6 +505,65 @@ selfu: on unload выполнен
   `status=3`;
 * если от мода зависят другие загруженные моды, выгрузка отклоняется с `WML_ERR_DEPENDENCY`
   («от base зависит мод user», в журнале `WRN`) — тогда выгружать нужно набор целиком.
+
+---
+
+## 11. Свой тип события (локальный мост)
+
+**Что получится:** мод подписывается на событие со **своей** структурой нагрузки — не на
+штатный `GameEvent` с полями `kind/value`, а на собственный тип с осмысленными полями.
+
+`Wm.subscribe` принимает обработчик `(GameEvent) -> void`, поэтому для своего типа
+генерируется локальный мост — тот же C-символ ядра, но с типом мода:
+
+```bash
+native/tools/wm-link.sh --event com.example.local/LocalPayload \
+    --out my-mod/com/example/local/ \
+    --loader /path/to/libwmloader.dylib
+```
+
+```
+сгенерировано: my-mod/com/example/local/WmLocal.wmLink (событие com.example.local/LocalPayload, пакет com.example.local)
+```
+
+Дальше — обычная подписка из `on load`:
+
+```text
+pkg com.example.local
+
+use std.io -> note
+
+event LocalTick on LocalPayload @prio(0) {
+    fun handle(e: LocalPayload) -> void !io {
+        note("local: tick={e.tick}, value={e.value}")
+    }
+}
+```
+
+```text
+mod LocalMod 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount com.example.local/Watch as watch
+
+    on load up
+    on unload down
+
+    fun up() -> void !io {
+        WmLocal.registerEvent(1500, "com.example.local/LocalPayload")
+        WmLocal.subscribe(1500, 2, watch.onLocal)
+    }
+
+    fun down() -> void {
+        WmLocal.unsubscribe(1500, watch.onLocal)
+    }
+}
+```
+
+Проверено: `local: подписка через локальный мост`, затем
+`local: событие tick=1 value=100, всего 1` и `… value=200, всего 2` на двух событиях.
+
+Зачем так: штатный мост привязан к `GameEvent` (поля `kind`, `value`, `cancelled`), а
+локальный даёт моду свои поля и свой размер нагрузки — плата в том, что путь к ядру в
+сгенерированном файле надо держать актуальным (он подставляется из `--loader`).
 
 ---
 

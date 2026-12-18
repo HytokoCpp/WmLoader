@@ -204,12 +204,34 @@ wml_bind_event2(event_id, "org.wmloader.api/GameEvent", "guard")
 * результат — запись `EVENT_RESULT {u32 eventId, u32 cancelled, i32 handled, i32 status}`
   в N2J, читается через `wml_poll`.
 
-Мост для мода (`api/org.wmloader.api`, `Wm.wmLink`) содержит символы
-`wml_subscribe2`, `wml_unsubscribe2`, `wml_register_event2`, `wml_submit3`,
-`wml_log2` — они работают, но **вызвать их из мода пока нельзя**: компилятор
-1.1.0 не привязывает методы `native`-типа из чужого пакета к типу (в
-`deps.cpp` методы ищутся по префиксу `wm$<pkg>$<Type>$`, а у native-методов
-символ — просто имя C-функции). Нужен фикс компилятора или регистрация из ядра.
+**Правило ответов на команды (однозначно):** `takeStatus(seq)` — *проверка без
+забора*: `0` — ответ есть, `-16` (`WML_ERR_STATE`) — ответа ещё нет; можно звать
+сколько угодно раз. `takeResult(seq)` — *единственный* вызов, который забирает
+значение и обнуляет слот; после него `takeStatus` даёт `-16`, а `takeResult` — `0`.
+Поэтому «ответ есть, значение 0» отличается от «ответа нет» по статусу, и порядок
+«проверить статус → забрать значение» работает.
+
+Мост для мода — пакет `api/org.wmloader.api` (`Wm.wmLink`), работает с WrkMine
+1.1.2+: `subscribe`, `unsubscribe`, `registerEvent`, `setTickEvent`, `submit`,
+`takeResult`, `takeStatus`, `query`, `queryF64`, `unload`, `log`. Подписаться
+можно только обработчиком с сигнатурой `(GameEvent) -> void`.
+
+**Свой тип события.** Для мода с собственным payload-типом штатный `Wm.subscribe`
+не подходит (тип обработчика другой). Решение без языковых доработок — тот же
+C-символ моста, но объявленный в `.wmLink` самого мода:
+
+```bash
+tools/wm-link.sh --event com.wml.local/LocalPayload \
+                 --out <каталог мода>/com/wml/local/ --loader /path/to/libwmloader.dylib
+```
+
+Генерируется `<Тип>.wmLink` (имя файла обязано совпадать с типом объявления) с
+`native WmLocal from "<ядро>"` и нужной сигнатурой обработчика; дальше мод зовёт
+`WmLocal.registerEvent`, `WmLocal.subscribe`, `WmLocal.query`, `WmLocal.submit` и
+т. д. Проверено фикстурой `tests/fixtures/localbridge` (`wml_smoke localbridge`):
+мод со своим типом `LocalPayload` подписался, прочитал снимок (`tick=555`) и
+отправил команду из обработчика. Когда в `Wm` появится обобщённый `subscribe`,
+сгенерированный блок меняется на `use org.wmloader.api -> Wm`.
 
 ## Зависимости
 
@@ -290,6 +312,15 @@ wml_bind_event2(event_id, "org.wmloader.api/GameEvent", "guard")
 перезагружать нужно набор целиком. `wml_unload_all` выгружает всё в обратном
 порядке и снимает подписки.
 
+## Предупреждения компилятора
+
+`WM4002` («`requires` не разрешён») — **предупреждение**, а не отказ: сборка
+проходит, мод загружается. Ядро пишет в журнал, что пакет не найден в store и что
+обращение к его членам приведёт к `SIGABRT` в `wm_init` (компилятор ставит
+заглушку). Если пакет есть, но собран старым компилятором (в `.wmMeta` нет
+native-маркеров), ядро при неудачном dlsym говорит прямо: «пакет собран старым
+компилятором — пересоберите WrkMine 1.1.2 или новее».
+
 ## Порядок проверок при загрузке (контракт WrkMine 1.1.0)
 
 `fmt` (2, 3 или 4) → **неизвестные биты `flags`** (допустимы 0 — агрегаты
@@ -351,6 +382,7 @@ wml_smoke tick <mods_dir>                   # TICK из кольца → обр�
 wml_smoke guard <mods_dir>                  # изоляция падений (2 падающих мода)
 wml_smoke commands [<mods_dir>]             # descHash, снимок, ответы по слоту и кольцу
 wml_smoke snapshot                          # полный кадр снимка: 23 поля и чтение
+wml_smoke localbridge <mods_dir>             # мод со своим типом события через сгенерированный .wmLink
 ```
 
 Тестовые моды и наполнение store: `tests/fixtures/rebuild.sh` (нужен путь к
