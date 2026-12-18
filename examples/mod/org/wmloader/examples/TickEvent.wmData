@@ -1,0 +1,11 @@
+pkg org.wmloader.examples
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+// Полезная нагрузка тика. Поля — то, что загрузчик кладёт в событие `WML_KIND_TICK`;
+// мод видит структуру по значению, копию делает ядро перед вызовом обработчика.
+struct TickEvent {
+    pub dt: f32 = 0.0
+    pub tick: u32 = 0
+}

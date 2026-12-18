@@ -1,0 +1,25 @@
+pkg org.wmloader.examples
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+use std.io -> note
+
+// Точка входа мода. `on load` вызывается после dlopen и проверки .wmMeta,
+// `on unload` — перед dlclose; после unload арена строк мода освобождается.
+mod WmExample 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.examples/ExampleState as state
+    mount org.wmloader.examples/ExampleTick as tick
+
+    on load activate
+    on unload deactivate
+
+    fun activate() -> void !io {
+        state.reset()
+        note("wmexample: загружен, блок и предмет регистрирует Java-провайдер contentProviders")
+    }
+
+    fun deactivate() -> void !io {
+        note("wmexample: выгружен после {state.ticks} тиков")
+    }
+}

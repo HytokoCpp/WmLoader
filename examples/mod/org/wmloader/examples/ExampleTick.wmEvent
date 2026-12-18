@@ -1,0 +1,22 @@
+pkg org.wmloader.examples
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+use std.io -> note
+
+// Обработчик одного события: тик игры. Экземпляр события создаёт `wm_init` по `mount`,
+// загрузчик вызывает `handle(self, eventPtr)` из своего пайпа раз в тик.
+event ExampleTick on TickEvent @prio(0) {
+    val state: ExampleState
+
+    fun handle(e: TickEvent) -> void !io {
+        val n = state.touch()
+        if n == 1 {
+            note("wmexample: первый тик, dt={e.dt}")
+        }
+        if state.due() {
+            note("wmexample: {n} тиков, dt={e.dt}")
+        }
+    }
+}

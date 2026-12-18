@@ -1,0 +1,23 @@
+pkg org.wmloader.examples
+
+// SPDX-FileCopyrightText: 2026 Bogdan Hytokovich
+// SPDX-License-Identifier: LicenseRef-WmLoader-1.0
+
+// Состояние примера: счётчик тиков и порог, после которого пишем в лог.
+class ExampleState {
+    var ticks: u32 = 0
+    val heartbeat: u32 = 100
+
+    fun touch() -> u32 {
+        ticks = ticks + 1
+        return ticks
+    }
+
+    fun due() -> bool {
+        return ticks > 0 && ticks % heartbeat == 0
+    }
+
+    fun reset() -> void {
+        ticks = 0
+    }
+}
