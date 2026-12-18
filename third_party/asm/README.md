@@ -3,13 +3,9 @@
 
 # ASM 9.11.1 (вендоренный офлайн-комплект)
 
-`asm`, `asm-tree`, `asm-commons`, `asm-util`, `asm-analysis` версии 9.11.1 — взяты из
-Maven Central (`org.ow2.asm`) без изменений, лицензия BSD 3-Clause (см. `../../NOTICE`).
+Провенанс, sha256 каждого архива и ссылки на Maven Central — в [`../README.md`](../README.md)
+и в `SHA256SUMS` рядом с архивами (`shasum -a 256 -c SHA256SUMS`).
 
-Зачем: Java-часть должна собираться без сети. `java/build.sh` умеет брать каталог через
-`ASM_DIR`, и `cmake/Java.cmake` передаёт туда именно `third_party/asm`, если у вас нет
-своей копии (`-DWMLOADER_ASM_DIR=...`).
-
-Требование к версии — ASM >= 9.9: Java 25 даёт class-файлы major 69, старые ASM их не читают.
-
-Обновление: заменить jar-набор целиком, поправить версию здесь и в `NOTICE`.
+`java/build.sh` берёт каталог через `ASM_DIR`, `cmake/Java.cmake` передаёт туда этот каталог,
+поэтому Java-часть собирается без сети. Требование к версии — ASM >= 9.9: Java 25 выпускает
+class-файлы major 69, более старые ASM их не читают.

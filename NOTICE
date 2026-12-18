@@ -7,11 +7,13 @@ WmLoader содержит только собственный код загру�
 
 Компоненты в этом репозитории
 -----------------------------
-ASM 9.11.1 (asm, asm-tree, asm-commons, asm-util, asm-analysis) — third_party/asm/ (и java/lib/asm/)
+ASM 9.11.1 (asm, asm-tree, asm-commons, asm-util, asm-analysis) — third_party/asm/
     Copyright (c) 2000-2011 INRIA, France Telecom. All rights reserved.
-    License: BSD 3-Clause ("ASM license"). Файлы взяты из Maven Central
-    (org.ow2.asm, версия 9.11.1), не изменялись. Использование: Java-трансформер WmLoader
-    (поток WMLO-4), ASM вкладывается в wmloader-agent.jar.
+    License: BSD 3-Clause ("ASM license"). Архивы взяты из Maven Central без изменений;
+    sha256 каждого и прямые ссылки на скачивание — в third_party/README.md, проверка —
+    `cd third_party/asm && shasum -a 256 -c SHA256SUMS`.
+    Использование: Java-трансформер WmLoader (поток WMLO-4); ASM вкладывается в
+    wmloader-agent.jar.
     Полный текст лицензии — на сайте проекта ASM (asm.ow2.io) и в POM-файлах Maven.
 
 Компоненты вне этого репозитория
