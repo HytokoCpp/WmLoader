@@ -50,3 +50,18 @@ if(TARGET wmloader)
 else()
   message(STATUS "wmloader: тест integration.native_api пропущен — цели wmloader ещё нет")
 endif()
+
+# Пример из examples/mod грузится настоящим ядром (нужны и цель wmloader, и компилятор).
+if(TARGET wmloader)
+  add_executable(wmlo_example_load integration/example_load.cpp)
+  target_link_libraries(wmlo_example_load PRIVATE wmloader)
+  add_test(NAME integration.example
+           COMMAND ${WMLOADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/integration/example_load.sh
+                   --wrkmine "${WMLOADER_WRKMINE_BIN}"
+                   --stdlib "${WMLOADER_WRKMINE_STDLIB}"
+                   --loader $<TARGET_FILE:wmlo_example_load>
+                   --examples "${CMAKE_CURRENT_SOURCE_DIR}/../examples"
+                   --work "${CMAKE_CURRENT_BINARY_DIR}/example-work")
+  set_tests_properties(integration.example PROPERTIES
+    LABELS "integration" TIMEOUT 300 SKIP_RETURN_CODE 77)
+endif()
