@@ -468,6 +468,24 @@ int cmdSnapshot(const char* modsDir) {
     if (rc != WML_OK) return reportError("wml_ring_create", rc);
     std::printf("схема снимка: 0x%08x\n", wml_snapshot_schema());
     check(wml_snapshot_schema() != 0, "схема снимка объявлена");
+    {
+        // Хеш схемы обязан оказаться в CTRL+0x48 (Java сверяет его строго).
+        std::int64_t address = 0;
+        std::int64_t bytes = 0;
+        wml_ring_destroy();
+        wml_ring_create(0, &address, &bytes);
+        std::uint32_t ctrlHash = 0;
+        std::memcpy(&ctrlHash, reinterpret_cast<const void*>(address + 0x48), 4);
+        std::uint32_t ctrlDesc = 0;
+        std::memcpy(&ctrlDesc, reinterpret_cast<const void*>(address + 0x08), 4);
+        std::int64_t layoutValues[14] = {0};
+        wml_ring_layout(layoutValues, 14);
+        std::printf("CTRL+0x48=0x%08x, CTRL+0x08=0x%08x, layout.descHash=0x%08x\n", ctrlHash,
+                    ctrlDesc, static_cast<std::uint32_t>(layoutValues[12]));
+        check(ctrlHash == wml_snapshot_schema(), "CTRL+0x48 == wml_snapshot_schema()");
+        check(ctrlDesc != 0 && ctrlDesc == static_cast<std::uint32_t>(layoutValues[12]),
+              "CTRL+0x08 == descHash из wml_ring_layout");
+    }
 
     wml_snapshot_begin();
     wml_snapshot_set_i64(1, 4242);          // tick

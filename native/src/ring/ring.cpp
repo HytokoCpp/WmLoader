@@ -288,6 +288,16 @@ bool Ring::takeReply(std::uint64_t seq, int32_t& status, int32_t& aux, int64_t& 
     return true;
 }
 
+void Ring::setDescHash(std::uint32_t hash) {
+    descHash_ = hash;
+    if (base_ != nullptr) storeU32(base_ + 0x08, hash);
+}
+
+void Ring::setSnapshotHash(std::uint32_t hash) {
+    snapshotHash_ = hash;
+    if (base_ != nullptr) storeU32(base_ + 0x48, hash);
+}
+
 void Ring::layout(int64_t* out, int32_t words) const {
     int64_t values[14] = {0};
     if (base_ != nullptr) {

@@ -66,8 +66,10 @@ public:
     std::uint64_t generation() const { return generation_; }
     void setGeneration(std::uint64_t value) { generation_ = value; }
     std::uint32_t descHash() const { return descHash_; }
-    void setDescHash(std::uint32_t hash) { descHash_ = hash; }
-    void setSnapshotHash(std::uint32_t hash) { snapshotHash_ = hash; }
+    // Хеши выставляются ПОСЛЕ create(), поэтому сеттеры пишут и в CTRL: иначе
+    // слова 0x08/0x48 остались бы нулями (Java сверяет их строго).
+    void setDescHash(std::uint32_t hash);
+    void setSnapshotHash(std::uint32_t hash);
 
 private:
     struct Cursor {
