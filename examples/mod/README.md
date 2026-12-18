@@ -21,14 +21,18 @@
 
 ```
 examples/mod/org/wmloader/examples/
-  WmExample.wmMod        mod WmExample: on load activate / on unload deactivate, mount состояния и события
-  ExampleState.wmClass   состояние: счётчик тиков, порог heartbeat, методы touch/due/reset
+  WmExample.wmMod        mod WmExample: on load activate / on unload deactivate
   TickEvent.wmData       полезная нагрузка тика (dt, tick) — структура, которую ядро копирует в мод
-  ExampleTick.wmEvent    обработчик события on TickEvent @prio(0), пишет в лог каждый сотый тик
+  ExampleTick.wmEvent    обработчик события on TickEvent @prio(0): счётчик тиков в atomic var,
+                         порог 100, пишет в лог первый тик и каждый сотый
 examples/java/net/wmloader/examples/
   ExampleContent.java    регистрация блока wmexample:glow_cube и предмета wmexample:glow_dust
 examples/wmloader.json.example
 ```
+
+Состояние обработчика живёт **внутри события** (`atomic var` в `.wmEvent`): экземпляр события
+ядро создаёт один раз и держит до `wm_unload`, поэтому счётчик переживает вызовы. Ссылочное
+поле события (`val state: ExampleState`) здесь сознательно не используется — см. врезку ниже.
 
 Почему контент на стороне Java: объекты `Block`/`Item` создаются отражением, потому что
 `java/**` не зависит от jar игры на этапе компиляции (иначе «новая версия = новый JSON-профиль»
@@ -54,7 +58,24 @@ nm -gU build/example/libWmExample.dylib | grep 'wm\$'  # экспорты мод
 
 Проверено на машине: сборка проходит (`WrkMine 1.1.0`, WMTA/3), в мете — мод `WmExample`,
 событие `ExampleTick` с `handler=wm$org.wmloader.examples$ExampleTick$handle`, структура
-`TickEvent` (8 байт) и класс `ExampleState`.
+`TickEvent` (8 байт) и класс `ExampleState`. Обработчик проверен вызовом: 101 тик через
+кольцо → в логе «wmexample: первый тик, dt=0.05» и «wmexample: 100 тиков, dt=0.05»,
+поле `state` создано ядром однажды и прожило все вызовы.
+
+> **Кто создаёт экземпляр события.** Ядро — через `wm_new` пакета, по раскладке из
+> `.wmMeta`; тем же путём оно создаёт и ссылочное поле `state`, поэтому `val heartbeat`
+> уже настроен, а счётчик живёт до `wm_unload`. В журнале ядра это видно строкой
+> «поле `state` (ExampleState) экземпляра `…/ExampleTick` создано ядром»
+> (`docs/api-reference.md`, §1 и §5).
+>
+> **Привязка — без алиаса.** `wml_bind_event2(id, fqn, NULL)`: с алиасом `mount`
+> экземпляр приходит из `wm_mount$<alias>` и ссылочные поля в нём остаются нулевыми,
+> поэтому событие в моде не монтируется.
+>
+> `mount ... as state` — **другой** экземпляр `ExampleState`, состояние самого мода: его
+> создаёт `wm_init`, и `activate()` вызывает на нём `state.reset()`. Второй способ держать
+> состояние обработчика — плоские счётчики `atomic var` прямо в событии
+> (`examples/event-guard`); `var` в событии компилятор не разрешает (`WM2005`).
 
 ## Положить в загрузчик
 

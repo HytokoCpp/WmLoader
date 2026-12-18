@@ -5,10 +5,9 @@ pkg org.wmloader.examples.ticklogic
 
 // Мод с логикой: подписан на тик игры, копит состояние и пишет в лог, когда
 // израсходован бюджет окна или тик оказался дольше порога.
-// `mount ... as tick` — тот же экземпляр, что ядро держит для обработчика.
+// Событие не монтируется: привязка к номеру идёт без алиаса, и экземпляр
+// обработчика вместе с его `state` создаёт ядро через `wm_new`.
 mod TickLogic 1.0.0 @game(minecraft, 26.3) @side(both) {
-    mount org.wmloader.examples.ticklogic/TickObserver as tick
-
     on load start
     on unload stop
 

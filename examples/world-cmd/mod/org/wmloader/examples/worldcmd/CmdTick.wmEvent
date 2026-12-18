@@ -1,0 +1,42 @@
+pkg org.wmloader.examples.worldcmd
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Цикл «спросил игру — забрал ответ» на каждом тике:
+//   * если есть неотвеченный запрос (`seq != 0`), пробуем забрать ответ
+//     (`Cmd.takeResult`); ответа ещё нет — ядро вернёт отрицательный код, и
+//     ничего не ломается;
+//   * затем, если запросов в полёте нет, отправляем новый: `wml.echo(40, 2)` —
+//     дескриптор 1 таблицы команд ядра, он складывает два аргумента.
+event CmdTick on TickPayload @prio(0) {
+    val status: StatusBox
+    val value: ValueBox
+
+    atomic var seq: i32 = 0
+    atomic var answered: u32 = 0
+
+    fun handle(e: TickPayload) -> void !io {
+        if seq != 0i32 {
+            if Cmd.takeResult(seq, status, value) == 0i32 {
+                answered = answered + 1
+                note("world-cmd: ответ #{answered} на запрос {seq}: status {status.status}, значение {value.value}")
+                seq = 0i32
+            }
+        }
+
+        if seq != 0i32 {
+            return
+        }
+
+        val sent = Cmd.submit(1i32, 40i64, 2i64)
+        if sent > 0i32 {
+            seq = sent
+            note("world-cmd: тик {e.tick}, запрос {seq} → wml.echo(40, 2)")
+        } else {
+            note("world-cmd: тик {e.tick}, команду поставить не удалось: {sent}")
+        }
+    }
+}

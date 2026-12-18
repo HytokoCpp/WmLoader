@@ -3,33 +3,26 @@ pkg org.wmloader.examples.ticklogic
 // SPDX-FileCopyrightText: 2026 Hytoko_cpp
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
-// Логика примера целиком: состояние (сколько тиков и миллисекунд накоплено),
-// порог (бюджет окна и порог «долгого» тика) и запись в лог.
+use std.io -> note
+
+// Логика примера целиком: состояние (`TickWindow`), два порога (бюджет окна
+// 1000 мс и «долгий» тик 50 мс) и запись в лог на переходе порога.
 //
-// Пороги — литералы в коде, а не `val`-поля: экземпляр обработчика выделяет само
-// ядро (по раскладке события из .wmMeta), конструктор события при этом не
-// вызывается, поэтому инициализаторы полей остались бы нулями. Состояние в
-// `atomic var` от этого не страдает — ему нужен ровно ноль.
+// Экземпляр события и его ссылочное поле `state` создаёт ядро, поэтому
+// `val`-пороги в TickWindow уже настроены, а счётчики живут от первого вызова
+// до `wm_unload`.
 event TickObserver on TickPayload @prio(0) {
-    atomic var ticks: u32 = 0
-    atomic var spentMs: u32 = 0
-    atomic var windows: u32 = 0
-    atomic var lates: u32 = 0
+    val state: TickWindow
 
     fun handle(e: TickPayload) -> void !io {
-        ticks = ticks + 1
-        spentMs = spentMs + e.dtMs
+        val n = state.record(e.dtMs)
 
-        if e.dtMs > 50u32 {
-            lates = lates + 1
-            note("tick-logic: долгий тик #{ticks}: {e.dtMs} мс, всего долгих {lates}")
+        if state.late(e.dtMs) {
+            note("tick-logic: долгий тик #{n}: {e.dtMs} мс, всего долгих {state.lates}")
         }
 
-        if spentMs < 1000u32 {
-            return
+        if state.closeWindow() {
+            note("tick-logic: окно {state.windows} закрыто: {n} тиков, остаток {state.spentMs} мс")
         }
-        spentMs = spentMs - 1000u32
-        windows = windows + 1
-        note("tick-logic: окно {windows} закрыто: {ticks} тиков, остаток {spentMs} мс")
     }
 }

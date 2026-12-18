@@ -51,19 +51,20 @@ grep -q 'hello-block: выгружен' "$wml_work/log" ||
 wml_ok "wm_unload вызвал withdraw"
 
 # Java-половина: провайдер контента компилируется против нашего jar.
+# Классы Java-части собирает свой поток; если их ещё нет (или пакет registry
+# сейчас пересобирается), это не провал мода — печатаем SKIP с причиной.
 java_main="$wml_repo/java/out/main"
-if [ -d "$java_main" ]; then
-    mkdir -p "$wml_work/classes"
-    if javac --release 25 -cp "$java_main" -d "$wml_work/classes" \
-             "$here/java/net/wmloader/examples/helloblock/HelloBlockContent.java" \
-             >"$wml_work/javac.log" 2>&1; then
-        wml_ok "Java-провайдер скомпилирован: $(cd "$wml_work/classes" && find . -name '*.class' | wc -l | tr -d ' ') класс(ов)"
-    else
-        cat "$wml_work/javac.log" >&2
-        wml_die "Java-провайдер не компилируется против java/out/main"
-    fi
+if [ ! -f "$java_main/net/wmloader/registry/RegistryBridge.class" ]; then
+    echo "SKIP Java-провайдер: нет $java_main/net/wmloader/registry/RegistryBridge.class"
+    echo "     (соберите java/build.sh; классы java/** ведёт свой поток)"
+elif mkdir -p "$wml_work/classes" &&
+     javac --release 25 -cp "$java_main" -d "$wml_work/classes" \
+           "$here/java/net/wmloader/examples/helloblock/HelloBlockContent.java" \
+           >"$wml_work/javac.log" 2>&1; then
+    wml_ok "Java-провайдер скомпилирован: $(cd "$wml_work/classes" && find . -name '*.class' | wc -l | tr -d ' ') класс(ов)"
 else
-    echo "SKIP Java-провайдер: нет java/out/main (соберите java/build.sh)"
+    cat "$wml_work/javac.log" >&2
+    wml_die "Java-провайдер не компилируется против java/out/main"
 fi
 
 echo

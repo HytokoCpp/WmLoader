@@ -1,0 +1,23 @@
+pkg org.wmloader.examples.worldcmd
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Мод, который спрашивает игру: на каждом тике отправляет команду в JVM
+// (`Cmd.submit` → запись CALL в обратном кольце) и забирает ответ
+// (`Cmd.takeResult` → слот таблицы ответов), а результат пишет в лог.
+// Событие тика привязано снаружи (`wml_bind_event2` + `wml_set_tick_event`).
+mod WorldCmd 1.0.0 @game(minecraft, 26.3) @side(both) {
+    on load ready
+    on unload bye
+
+    fun ready() -> void !io {
+        note("world-cmd: готов, на каждом тике спрашиваю игру")
+    }
+
+    fun bye() -> void !io {
+        note("world-cmd: выгружен")
+    }
+}

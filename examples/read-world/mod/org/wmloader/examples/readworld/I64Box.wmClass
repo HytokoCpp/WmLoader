@@ -1,0 +1,9 @@
+pkg org.wmloader.examples.readworld
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Приёмник целого поля: первый байт класса — ровно `int64_t*`.
+class I64Box {
+    pub var value: i64 = 0
+}

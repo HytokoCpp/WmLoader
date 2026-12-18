@@ -10,14 +10,25 @@
 // что он собирается, принимается ядром и его обработчик действительно зовётся.
 //
 //   wmlo_example_host <mods-dir> [--bind <id> <fqn> [<alias>]]
+//                                [--tick-event <id>]
 //                                [--send <id> <spec> [--repeat <n>]]
+//                                [--tick <ms> [--repeat <n>]]
 //
-//   --bind   привязать тип события `fqn` из .wmMeta к номеру `id`;
-//            alias — алиас из `mount ... as <alias>`, "-" — обычный путь wm_new.
-//   --send   записать событие `id` в кольцо с payload, собранным из `spec`.
-//   spec     типизированные значения через запятую: `i64=12,u32=3,f32=7.5,i32=0`.
-//            Смещения — по естественному выравниванию, как в .wmMeta.
-//   --repeat повторить последний --send n раз (по умолчанию 1).
+//   --bind       привязать тип события `fqn` из .wmMeta к номеру `id`;
+//                alias — алиас из `mount ... as <alias>`, "-" — обычный путь wm_new.
+//   --tick-event отдавать тик (`WML_KIND_TICK`) обработчикам события `id`
+//                (`wml_set_tick_event`); ядро само заполняет поля `tick`, `dtMs`, `nanos`.
+//   --send       записать событие `id` в кольцо с payload, собранным из `spec`.
+//   spec         типизированные значения через запятую: `i64=12,u32=3,f32=7.5,i32=0`.
+//                Смещения — по естественному выравниванию, как в .wmMeta.
+//   --tick       записать один тик с приращением `ms` миллисекунд (первый тик ядра
+//                всегда даёт dt = 0: сравнивать ещё не с чем).
+//   --answer-calls  играть роль Java: исполнять CALL из обратного кольца таблицей
+//                дескрипторов ядра и закрывать его `wml_complete(seq, status, value)`.
+//   --frame      опубликовать кадр снимка мира (`wml_snapshot_begin` → set → commit).
+//                Поля через запятую, имена — из WmlSnapshot.java:
+//                `playerPresent=1,px=128.5,py=64,pz=-300.25,dayTime=6000,tick=7`.
+//   --repeat     повторить последнюю --send/--tick n раз (по умолчанию 1).
 //
 // Код выхода: 0 — все моды загрузились и каждая отправка дала EVENT_RESULT.
 
@@ -88,6 +99,68 @@ bool buildPayload(const char* spec, std::vector<std::uint8_t>& out, std::string&
     return true;
 }
 
+// Роль Java-стороны, если хост её играет (`--answer-calls`): запись CALL из
+// обратного кольца исполняется таблицей дескрипторов ядра и закрывается
+// `wml_complete` — ровно это делает Java в игре.
+bool gAnswerCalls = false;
+
+// Разбирает обратное кольцо до пустого. Возвращает число EVENT_RESULT.
+int drainReverse() {
+    int results = 0;
+    std::int32_t kind = 0;
+    std::int32_t length = 0;
+    std::int64_t outSeq = 0;
+    std::uint8_t buffer[256] = {0};
+    while (wml_poll(&kind, buffer, sizeof buffer, &length, &outSeq) == WML_OK) {
+        if (kind == WML_KIND_EVENT_RESULT) {
+            std::int32_t resultId = 0;
+            std::int32_t cancelled = 0;
+            std::int32_t handled = 0;
+            std::memcpy(&resultId, buffer, 4);
+            std::memcpy(&cancelled, buffer + 4, 4);
+            std::memcpy(&handled, buffer + 8, 4);
+            std::printf("EVENT_RESULT eventId=%d cancelled=%d handled=%d\n", resultId, cancelled,
+                        handled);
+            ++results;
+        } else if (kind == WML_KIND_CALL) {
+            std::uint32_t descId = 0;
+            std::uint32_t argc = 0;
+            std::int64_t args[4] = {0, 0, 0, 0};
+            std::memcpy(&descId, buffer, 4);
+            std::memcpy(&argc, buffer + 4, 4);
+            std::memcpy(args, buffer + 8, sizeof args < length - 8 ? sizeof args : length - 8);
+            std::printf("CALL seq=%lld desc=%u argc=%u args=%lld,%lld\n",
+                        static_cast<long long>(outSeq), descId, argc,
+                        static_cast<long long>(args[0]), static_cast<long long>(args[1]));
+            if (gAnswerCalls) {
+                std::int32_t status = 0;
+                std::int64_t value = 0;
+                const std::int32_t rc = wml_execute(static_cast<std::int32_t>(descId), args[0],
+                                                    args[1], &status, &value);
+                if (rc != WML_OK) {
+                    std::printf("FAIL wml_execute(desc=%u) = %d: %s\n", descId, rc,
+                                wml_last_error());
+                    continue;
+                }
+                wml_complete(outSeq, status, value);
+                std::printf("JVM ответила: seq=%lld status=%d value=%lld\n",
+                            static_cast<long long>(outSeq), status,
+                            static_cast<long long>(value));
+            }
+        } else if (kind == WML_KIND_REPLY) {
+            std::int64_t seq = 0;
+            std::int32_t status = 0;
+            std::int64_t value = 0;
+            std::memcpy(&seq, buffer, 8);
+            std::memcpy(&status, buffer + 8, 4);
+            std::memcpy(&value, buffer + 16, 8);
+            std::printf("REPLY seq=%lld status=%d value=%lld\n", static_cast<long long>(seq),
+                        status, static_cast<long long>(value));
+        }
+    }
+    return results;
+}
+
 bool publishEvent(std::int32_t eventId, const char* spec) {
     std::vector<std::uint8_t> payload;
     std::string error;
@@ -113,24 +186,124 @@ bool publishEvent(std::int32_t eventId, const char* spec) {
         std::printf("FAIL wml_pump не обработал запись EVENT\n");
         return false;
     }
-    std::int32_t kind = 0;
-    std::int32_t length = 0;
-    std::int64_t outSeq = 0;
-    std::uint8_t buffer[64] = {0};
-    while (wml_poll(&kind, buffer, sizeof buffer, &length, &outSeq) == WML_OK) {
-        if (kind != WML_KIND_EVENT_RESULT) continue;
-        std::int32_t resultId = 0;
-        std::int32_t cancelled = 0;
-        std::int32_t handled = 0;
-        std::memcpy(&resultId, buffer, 4);
-        std::memcpy(&cancelled, buffer + 4, 4);
-        std::memcpy(&handled, buffer + 8, 4);
-        std::printf("EVENT_RESULT eventId=%d cancelled=%d handled=%d\n", resultId, cancelled,
-                    handled);
-        return true;
-    }
+    if (drainReverse() > 0) return true;
     std::printf("FAIL ответа на событие %d в обратном кольце нет\n", eventId);
     return false;
+}
+
+// Имена полей кадра — те же, что в WmlSnapshot.java (native/generated/java).
+struct FrameKey {
+    const char* name;
+    std::uint32_t key;
+    bool real;
+};
+
+const FrameKey kFrameKeys[] = {
+    {"tick", 1, false},          {"gameTime", 2, false},   {"dayTime", 3, false},
+    {"dayCount", 4, false},      {"playerPresent", 8, false}, {"px", 20, true},
+    {"py", 21, true},            {"pz", 22, true},         {"yaw", 23, true},
+    {"pitch", 24, true},         {"health", 25, true},     {"rain", 42, true},
+    {"playerCount", 40, false},  {"entityCount", 41, false},
+};
+
+std::uint64_t gFrame = 0;
+bool gFrameStarted = false;
+
+const FrameKey* frameKey(const std::string& name) {
+    for (const FrameKey& entry : kFrameKeys) {
+        if (name == entry.name) return &entry;
+    }
+    return nullptr;
+}
+
+// Публикует кадр: begin → set_* → commit. Значения без '.' — i64, с '.' — f64.
+bool beginFrame() {
+    if (gFrameStarted) return true;
+    const std::int32_t rc = wml_snapshot_begin();
+    if (rc != WML_OK) {
+        std::printf("FAIL wml_snapshot_begin = %d: %s\n", rc, wml_last_error());
+        return false;
+    }
+    gFrameStarted = true;
+    return true;
+}
+
+bool frameField(const char* spec) {
+    if (!beginFrame()) return false;
+    std::string rest = spec;
+    while (!rest.empty()) {
+        const std::size_t comma = rest.find(',');
+        const std::string item = rest.substr(0, comma);
+        rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
+        const std::size_t eq = item.find('=');
+        if (eq == std::string::npos) {
+            std::printf("FAIL кадр: поле без '=': %s\n", item.c_str());
+            return false;
+        }
+        const std::string name = item.substr(0, eq);
+        const std::string text = item.substr(eq + 1);
+        const FrameKey* entry = frameKey(name);
+        if (entry == nullptr) {
+            std::printf("FAIL кадр: неизвестное поле %s\n", name.c_str());
+            return false;
+        }
+        std::int32_t rc = WML_OK;
+        if (entry->real) {
+            rc = wml_snapshot_set_f64(entry->key, std::atof(text.c_str()));
+        } else {
+            rc = wml_snapshot_set_i64(entry->key,
+                                      std::strtoll(text.c_str(), nullptr, 0));
+        }
+        if (rc != WML_OK) {
+            std::printf("FAIL кадр: %s не записалось (%d: %s)\n", name.c_str(), rc,
+                        wml_last_error());
+            return false;
+        }
+    }
+    return true;
+}
+
+bool commitFrame() {
+    if (!gFrameStarted) return false;
+    ++gFrame;
+    const std::int32_t rc =
+        wml_snapshot_commit(static_cast<std::int64_t>(gFrame));
+    gFrameStarted = false;
+    if (rc != WML_OK) {
+        std::printf("FAIL wml_snapshot_commit = %d: %s\n", rc, wml_last_error());
+        return false;
+    }
+    std::printf("кадр %llu опубликован (tick снимка %lld)\n",
+                static_cast<unsigned long long>(gFrame),
+                static_cast<long long>(wml_snapshot_tick()));
+    return true;
+}
+
+// Тик идёт в ядро как WML_KIND_TICK {u64 tick, u64 nanos}; dt ядро считает само
+// по разнице nanos между соседними записями.
+std::uint64_t gTick = 0;
+std::uint64_t gNanos = 0;
+
+bool publishTick(std::int32_t incrementMs) {
+    ++gTick;
+    gNanos += static_cast<std::uint64_t>(incrementMs) * 1000000ull;
+    std::uint64_t payload[2] = {gTick, gNanos};
+    std::int64_t seq = 0;
+    const std::int32_t rc = wml_publish(WML_KIND_TICK, payload, sizeof payload, &seq);
+    if (rc != WML_OK) {
+        std::printf("FAIL wml_publish(TICK %llu) = %d: %s\n",
+                    static_cast<unsigned long long>(gTick), rc, wml_last_error());
+        return false;
+    }
+    std::int64_t pumped = 0;
+    if (wml_pump(0, &pumped) != WML_OK || pumped < 1) {
+        std::printf("FAIL wml_pump не обработал запись TICK\n");
+        return false;
+    }
+    // Тик может быть никому не нужен (нет подписчиков или тип события не
+    // объявлен) — это не ошибка хоста: ядро просто не отдаёт EVENT_RESULT.
+    drainReverse();
+    return true;
 }
 
 }  // namespace
@@ -138,7 +311,7 @@ bool publishEvent(std::int32_t eventId, const char* spec) {
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("usage: wmlo_example_host <mods-dir> [--bind <id> <fqn> [<alias>]] "
-                    "[--send <id> <spec>] [--repeat <n>]\n");
+                    "[--tick-event <id>] [--send <id> <spec>] [--tick <ms>] [--repeat <n>]\n");
         return 2;
     }
     const char* modsDir = argv[1];
@@ -196,6 +369,56 @@ int main(int argc, char** argv) {
             } else {
                 std::printf("привязано: %s → %d\n", fqn, eventId);
             }
+        } else if (option == "--frame") {
+            if (arg + 1 >= argc) {
+                std::printf("FAIL --frame: нужны поля k=v,k=v\n");
+                ok = false;
+                break;
+            }
+            if (!frameField(argv[arg + 1]) || !commitFrame()) {
+                ok = false;
+                break;
+            }
+            arg += 2;
+        } else if (option == "--answer-calls") {
+            gAnswerCalls = true;
+            ++arg;
+            std::printf("хост играет Java: CALL исполняется и закрывается wml_complete\n");
+        } else if (option == "--tick-event") {
+            if (arg + 1 >= argc) {
+                std::printf("FAIL --tick-event: нужен <id>\n");
+                ok = false;
+                break;
+            }
+            const std::int32_t eventId = static_cast<std::int32_t>(std::atoi(argv[arg + 1]));
+            rc = wml_set_tick_event(eventId);
+            arg += 2;
+            if (rc != WML_OK) {
+                std::printf("FAIL wml_set_tick_event(%d) = %d: %s\n", eventId, rc,
+                            wml_last_error());
+                ok = false;
+            } else {
+                std::printf("тик раздаётся событию %d\n", eventId);
+            }
+        } else if (option == "--tick") {
+            if (arg + 1 >= argc) {
+                std::printf("FAIL --tick: нужен <ms>\n");
+                ok = false;
+                break;
+            }
+            const std::int32_t increment = static_cast<std::int32_t>(std::atoi(argv[arg + 1]));
+            arg += 2;
+            int repeat = 1;
+            if (arg + 1 < argc && std::strcmp(argv[arg], "--repeat") == 0) {
+                repeat = std::atoi(argv[arg + 1]);
+                arg += 2;
+            }
+            for (int n = 0; n < repeat; ++n) {
+                if (!publishTick(increment)) {
+                    ok = false;
+                    break;
+                }
+            }
         } else if (option == "--send") {
             if (arg + 2 >= argc) {
                 std::printf("FAIL --send: нужны <id> <spec>\n");
@@ -222,6 +445,8 @@ int main(int argc, char** argv) {
             break;
         }
     }
+
+    if (gAnswerCalls) drainReverse();
 
     rc = wml_unload_all();
     if (rc != WML_OK) {

@@ -1,0 +1,58 @@
+pkg org.wmloader.examples.readworld
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Чтение снимка мира из обработчика тика: ядро отдаёт последний опубликованный
+// кадр, целиком старый или целиком новый — «рваных» значений мод не увидит.
+// Ключи — из Keys (WmlSnapshot).
+//
+// Приёмников по одному на тип (`present`, `dayTime`, `pos`), а не по одному на
+// поле: ядро создаёт экземпляр класса события на **тип** поля, поэтому два поля
+// одного класса — это один и тот же объект. Значения забираем в локальные
+// переменные сразу после чтения.
+event WorldRead on TickPayload @prio(0) {
+    val keys: Keys
+    val present: I64Box
+    val dayTime: I64Box
+    val pos: F64Box
+
+    atomic var reads: u32 = 0
+
+    fun handle(e: TickPayload) -> void !io {
+        reads = reads + 1
+
+        if Wm.query(keys.playerPresent, present) != 0i32 {
+            note("read-world: снимок мира ещё не публиковался")
+            return
+        }
+        if present.value == 0i64 {
+            note("read-world: тик {e.tick}, локального игрока в кадре нет")
+            return
+        }
+        if Wm.query(keys.dayTime, dayTime) != 0i32 {
+            note("read-world: в кадре нет поля day_time")
+            return
+        }
+
+        if Wm.queryF64(keys.px, pos) != 0i32 {
+            note("read-world: в кадре нет позиции игрока (px)")
+            return
+        }
+        val x = pos.value
+        if Wm.queryF64(keys.py, pos) != 0i32 {
+            note("read-world: в кадре нет позиции игрока (py)")
+            return
+        }
+        val y = pos.value
+        if Wm.queryF64(keys.pz, pos) != 0i32 {
+            note("read-world: в кадре нет позиции игрока (pz)")
+            return
+        }
+        val z = pos.value
+
+        note("read-world: тик {e.tick}, игрок в ({x}, {y}, {z}), время {dayTime.value}, чтение #{reads}")
+    }
+}

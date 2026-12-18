@@ -1,0 +1,33 @@
+pkg org.wmloader.examples.selfsub
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Самоподписка: мод сам зовёт мост ядра в `on load` — говорит, какой тип несёт
+// событие 1300 (`Wm.registerEvent`), и ставит свой обработчик (`Wm.subscribe`).
+// Ни `.wmMeta`-конфига, ни `wml_bind_event2` снаружи не нужно: подписка живёт в
+// моде и снимается в `on unload`.
+//
+// `mount .../HitWatch as guard` — экземпляр обработчика создаёт `wm_init` мода,
+// поэтому его состояние (`hits`) уже настроено; мосту передаётся
+// значение-функция `guard.handle` (пара {fn, ctx}).
+mod SelfSub 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.examples.selfsub/HitWatch as guard
+
+    on load register
+    on unload release
+
+    fun register() -> void !io {
+        note("self-subscribe: подписываюсь сама, без привязки из конфига")
+        Wm.registerEvent(1300, "org.wmloader.examples.selfsub/HitEvent")
+        Wm.subscribe(1300, 5, guard.handle)
+        note("self-subscribe: обработчик HitWatch на событии 1300")
+    }
+
+    fun release() -> void !io {
+        Wm.unsubscribe(1300, guard.handle)
+        note("self-subscribe: подписка снята")
+    }
+}

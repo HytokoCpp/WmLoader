@@ -5,8 +5,13 @@ pkg org.wmloader.examples
 
 use std.io -> note
 
-// Обработчик одного события: тик игры. Экземпляр события создаёт `wm_init` по `mount`,
-// загрузчик вызывает `handle(self, eventPtr)` из своего пайпа раз в тик.
+// Обработчик одного события: тик игры. Экземпляр события создаёт ядро по
+// раскладке из `.wmMeta` (`wm_new` пакета) и держит его до `wm_unload`;
+// ссылочное поле `state` ядро создаёт тем же путём, поэтому `val heartbeat`
+// в ExampleState уже настроен, а счётчик переживает вызовы.
+//
+// Привязка — без алиаса (`wml_bind_event2(id, fqn, NULL)`): с алиасом `mount`
+// экземпляр приходит из `wm_mount$<alias>`, и ссылочные поля в нём нулевые.
 event ExampleTick on TickEvent @prio(0) {
     val state: ExampleState
 

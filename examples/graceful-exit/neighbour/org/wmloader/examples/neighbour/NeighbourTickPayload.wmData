@@ -1,0 +1,10 @@
+pkg org.wmloader.examples.neighbour
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Нагрузка тика соседа — своя структура в своём пакете.
+struct NeighbourTickPayload {
+    pub dtMs: u32 = 0
+    pub tick: u32 = 0
+}

@@ -1,0 +1,22 @@
+pkg org.wmloader.examples.worldcmd
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Мост «мод → ядро» для команд в игру.
+///
+/// `from "@WMLOADER_LIB@"` — абсолютный путь к собранному ядру подставляет
+/// установщик загрузчика (в selftest — сам скрипт): `@native` делает dlopen по
+/// этому имени, и путь — единственный способ не зависеть от cwd игры.
+///
+/// `takeResult` принимает два класса-приёмника, потому что C-функция ядра
+/// `wml_take_result(seq, i32* status, i64* value)` отдаёт два отдельных
+/// указателя, а класс в WrkMine как раз и передаётся указателем.
+native Cmd from "@WMLOADER_LIB@" 1.0 @abi(c) {
+    /// Поставить команду в игру (асинхронно). Возвращает номер запроса или <0.
+    pub fun submit(desc: i32, a: i64, b: i64) -> i32 @native("wml_submit3") !io
+
+    /// Забрать ответ по номеру: 0 — ответ есть (и записан в приёмники),
+    /// отрицательное — ответа ещё нет (WML_ERR_STATE = -16).
+    pub fun takeResult(seq: i32, status: StatusBox, value: ValueBox) -> i32 @native("wml_take_result") !io
+}

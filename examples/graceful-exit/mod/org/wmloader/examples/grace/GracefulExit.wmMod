@@ -1,0 +1,43 @@
+pkg org.wmloader.examples.grace
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+use std.io -> StdFs
+
+// Мод, который проверяет условие на старте и, если условие не выполнено, гасит
+// себя сам — без падения и без порчи соседей.
+//
+// Проверка: рядом с рабочим каталогом игры должен лежать `grace.conf`.
+// Нет файла — мод пишет понятную причину и **не подписывается** на тик: работы
+// нет, команд в игру нет, а выгружается мод штатно (`wm_unload` от ядра), как и
+// любой другой. Падения в `on load` нет, поэтому ядру не приходится выключать мод
+// аварийно («wm_init упал: SIGSEGV») и соседи продолжают работать.
+mod GracefulExit 1.0.0 @game(minecraft, 26.3) @side(both) {
+    mount org.wmloader.examples.grace/GraceTick as tick
+
+    on load start
+    on unload stop
+
+    fun start() -> void !io {
+        if StdFs.exists("grace.conf") {
+            note("graceful-exit: grace.conf на месте, подписываюсь на тик")
+            Wm.registerEvent(1700, "org.wmloader.examples.grace/TickPayload")
+            Wm.subscribe(1700, 0, tick.handle)
+            note("graceful-exit: работаю")
+            return
+        }
+        note("graceful-exit: нет grace.conf в рабочем каталоге — гашу себя: работать не буду")
+        note("graceful-exit: подписки нет, игру не трогаю, выгружусь штатно")
+    }
+
+    fun stop() -> void !io {
+        if StdFs.exists("grace.conf") {
+            Wm.unsubscribe(1700, 0, tick.handle)
+            note("graceful-exit: выгружен ядром после работы, подписка снята")
+            return
+        }
+        note("graceful-exit: выгружен ядром, как и должно быть у погашенного мода")
+    }
+}

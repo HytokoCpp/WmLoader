@@ -1,0 +1,26 @@
+pkg org.wmloader.examples.selfsub
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Мост «мод → ядро»: подписка ставится из самого мода, а не из конфига.
+///
+/// `from "@WMLOADER_LIB@"` — абсолютный путь к собранному ядру подставляет
+/// установщик загрузчика (в selftest — сам скрипт); `@native` делает `dlopen` по
+/// этому имени.
+///
+/// Мост объявлен в пакете мода, как в примере `world-cmd`: вызов члена чужого
+/// native-типа (`Wm` из `org.wmloader.api`) сейчас упирается в ограничение
+/// загрузчика — «foreign member не разрешён: у зависимости нет прочитанного
+/// .wmMeta». Когда это снимется, блок заменяется на
+/// `use org.wmloader.api 1.0 -> Wm` без других правок.
+native Wm from "@WMLOADER_LIB@" 1.0 @abi(c) {
+    /// Сказать ядру, какой тип значения несёт событие: имя типа из `.wmMeta`.
+    pub fun registerEvent(eventId: i32, typeName: str) -> i32 @native("wml_register_event2") !io
+
+    /// Зарегистрировать обработчик: `handler` — значение-функция мода {fn, ctx}.
+    pub fun subscribe(eventId: i32, prio: i32, handler: (HitEvent) -> void) -> i32 @native("wml_subscribe2") !io
+
+    /// Снять обработчик.
+    pub fun unsubscribe(eventId: i32, handler: (HitEvent) -> void) -> i32 @native("wml_unsubscribe2") !io
+}

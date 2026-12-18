@@ -1,0 +1,9 @@
+pkg org.wmloader.examples.worldcmd
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+/// Приёмник значения ответа: первый байт класса — ровно `i64* out_value`.
+class ValueBox {
+    pub var value: i64 = 0
+}

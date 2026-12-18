@@ -1,0 +1,17 @@
+pkg org.wmloader.examples.neighbour
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Сосед: обычный мод, который просто тикает. Нужен, чтобы selftest показал:
+// погашенный сосед никого не уронил и этот продолжает работать.
+event NeighbourTick on NeighbourTickPayload @prio(0) {
+    atomic var ticks: u32 = 0
+
+    fun handle(e: NeighbourTickPayload) -> void !io {
+        ticks = ticks + 1
+        note("neighbour: тик {e.tick}, всего {ticks}")
+    }
+}

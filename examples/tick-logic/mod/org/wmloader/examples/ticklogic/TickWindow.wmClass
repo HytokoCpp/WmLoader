@@ -1,0 +1,44 @@
+pkg org.wmloader.examples.ticklogic
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Состояние окна: счётчики и пороги — поля класса, логика — методы.
+// Экземпляр создаёт ядро по ссылочному полю события (через `wm_new` пакета),
+// поэтому `val`-пороги уже инициализированы, а счётчики переживают вызовы:
+// экземпляр живёт до `wm_unload`.
+class TickWindow {
+    val budgetMs: u32 = 1000
+    val slowMs: u32 = 50
+
+    var ticks: u32 = 0
+    var spentMs: u32 = 0
+    var windows: u32 = 0
+    var lates: u32 = 0
+
+    /// Учесть тик и вернуть его номер.
+    fun record(dtMs: u32) -> u32 {
+        ticks = ticks + 1
+        spentMs = spentMs + dtMs
+        return ticks
+    }
+
+    /// Тик дольше порога? Считает их сама, чтобы обработчику не нужен был счётчик.
+    fun late(dtMs: u32) -> bool {
+        if dtMs <= slowMs {
+            return false
+        }
+        lates = lates + 1
+        return true
+    }
+
+    /// Израсходован ли бюджет окна; при переходе снимает бюджет и считает окно.
+    fun closeWindow() -> bool {
+        if spentMs < budgetMs {
+            return false
+        }
+        spentMs = spentMs - budgetMs
+        windows = windows + 1
+        return true
+    }
+}

@@ -10,7 +10,7 @@
 #   wml_build_mod <src-dir> <out-dir>
 #
 # Переменные окружения (все необязательные):
-#   WRKMINE_BIN           путь к компилятору (по умолчанию ~/Documents/WrkMine/build/wrkmine)
+#   WRKMINE_BIN           путь к компилятору (по умолчанию ~/Documents/wrk-tags/v1.1.2/bin/wrkmine)
 #   WRKMINE_STDLIB        каталог stdlib WrkMine
 #   WMLOADER_CORE_BUILD   каталог сборки ядра (по умолчанию $TMPDIR/wmlo-examples-core)
 #   WMLOADER_WORK         рабочий каталог примера (по умолчанию $TMPDIR/wmlo-example-<имя>)
@@ -37,7 +37,10 @@ wml_prepare() {
     wml_core=${WMLOADER_CORE_BUILD:-$tmp/wmlo-examples-core}
     mkdir -p "$wml_work" || wml_die "нет рабочего каталога $wml_work"
 
-    local candidates="${WRKMINE_BIN:-} $HOME/Documents/WrkMine/build/wrkmine"
+    # По умолчанию — компилятор из тега (стабильный контракт), рабочее дерево WrkMine
+    # берётся только если тега нет.
+    local candidates="${WRKMINE_BIN:-} $HOME/Documents/wrk-tags/v1.1.2/bin/wrkmine \
+$HOME/Documents/wrk-tags/v1.1.1/bin/wrkmine $HOME/Documents/WrkMine/build/wrkmine"
     wml_wrkmine=""
     for candidate in $candidates; do
         if [ -n "$candidate" ] && [ -x "$candidate" ]; then
@@ -97,6 +100,21 @@ wml_build_host() {
             wml_die "хост-харнесс не собрался"
     fi
     wml_ok "хост собран: $wml_host"
+}
+
+# Копия исходников мода в рабочий каталог с подстановкой абсолютного пути к ядру
+# вместо `@WMLOADER_LIB@` в `.wmLink` (в репозитории путь машины не хранится —
+# его подставляет установщик загрузчика, здесь это делает selftest).
+wml_stage_mod() {
+    rm -rf "$wml_work/src"
+    cp -R "$1" "$wml_work/src" || wml_die "не скопировались исходники мода"
+    local link
+    for link in $(find "$wml_work/src" -name "*.wmLink"); do
+        sed -i '' "s|@WMLOADER_LIB@|$wml_core_lib|g" "$link" ||
+            wml_die "не подставился путь к ядру в $link"
+    done
+    wml_mod_src="$wml_work/src"
+    wml_ok "исходники подготовлены: путь к ядру подставлен в .wmLink"
 }
 
 # wml_build_mod <каталог с .wmMod> <каталог вывода>

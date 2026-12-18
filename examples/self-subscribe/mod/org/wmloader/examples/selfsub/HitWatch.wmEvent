@@ -1,0 +1,17 @@
+pkg org.wmloader.examples.selfsub
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Обработчик, который мод ставит сам. Экземпляр приходит из `mount` мода
+// (значение-функция `guard.handle`), поэтому счётчик `hits` живёт между вызовами.
+event HitWatch on HitEvent @prio(5) {
+    atomic var hits: u32 = 0
+
+    fun handle(e: HitEvent) -> void !io {
+        hits = hits + 1
+        note("self-subscribe: событие {e.kind}, значение {e.value}, всего {hits}")
+    }
+}

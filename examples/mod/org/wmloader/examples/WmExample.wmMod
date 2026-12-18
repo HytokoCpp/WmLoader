@@ -7,19 +7,24 @@ use std.io -> note
 
 // Точка входа мода. `on load` вызывается после dlopen и проверки .wmMeta,
 // `on unload` — перед dlclose; после unload арена строк мода освобождается.
+//
+// `mount ... as state` — экземпляр состояния самого мода: его создаёт и
+// инициализирует `wm_init`, поэтому `val heartbeat` здесь уже настроен.
+// Экземпляр обработчика тика и его `state` ядро создаёт отдельно (см.
+// ExampleTick.wmEvent) — это разные объекты, поэтому событие не монтируется:
+// привязка к номеру идёт без алиаса.
 mod WmExample 1.0.0 @game(minecraft, 26.3) @side(both) {
     mount org.wmloader.examples/ExampleState as state
-    mount org.wmloader.examples/ExampleTick as tick
 
     on load activate
     on unload deactivate
 
     fun activate() -> void !io {
         state.reset()
-        note("wmexample: загружен, блок и предмет регистрирует Java-провайдер contentProviders")
+        note("wmexample: загружен, порог heartbeat {state.heartbeat} тиков, контент регистрирует contentProviders")
     }
 
     fun deactivate() -> void !io {
-        note("wmexample: выгружен после {state.ticks} тиков")
+        note("wmexample: выгружен")
     }
 }

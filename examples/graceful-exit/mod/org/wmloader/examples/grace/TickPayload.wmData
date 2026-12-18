@@ -1,0 +1,10 @@
+pkg org.wmloader.examples.grace
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+// Нагрузка тика: поля заполняет ядро из записи WML_KIND_TICK.
+struct TickPayload {
+    pub dtMs: u32 = 0
+    pub tick: u32 = 0
+}

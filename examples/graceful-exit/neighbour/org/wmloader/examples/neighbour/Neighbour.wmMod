@@ -1,0 +1,19 @@
+pkg org.wmloader.examples.neighbour
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+mod Neighbour 1.0.0 @game(minecraft, 26.3) @side(both) {
+    on load ready
+    on unload bye
+
+    fun ready() -> void !io {
+        note("neighbour: загружен")
+    }
+
+    fun bye() -> void !io {
+        note("neighbour: выгружен")
+    }
+}

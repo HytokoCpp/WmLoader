@@ -1,0 +1,17 @@
+pkg org.wmloader.examples.grace
+
+// SPDX-FileCopyrightText: 2026 Hytoko_cpp
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0
+
+use std.io -> note
+
+// Обработчик тика. Его подписывает сам мод в `on load` — и только если проверка
+// прошла. У погашенного мода подписки нет, поэтому сюда не приходит ни один тик.
+event GraceTick on TickPayload @prio(0) {
+    atomic var ticks: u32 = 0
+
+    fun handle(e: TickPayload) -> void !io {
+        ticks = ticks + 1
+        note("graceful-exit: работаю, тик {e.tick}, всего {ticks}")
+    }
+}
