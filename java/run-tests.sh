@@ -42,6 +42,8 @@ run ProfileResolveTest
 run TransformSmokeTest
 run ClassLoaderTest
 run RedirectTest
+run RegistryBridgeTest
+run EventBusTest
 
 if [ "$FAILED" -ne 0 ]; then
     echo "run-tests: ЕСТЬ ПРОВАЛЫ"

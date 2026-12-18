@@ -95,6 +95,20 @@ public final class WmPremain {
                             registryPoint.index(),
                             () -> RegistryBridge.run(home, config.contentProviders()));
                 }
+                Runnable tickAction = () -> {
+                    try {
+                        bus.publishTick();
+                        bus.drainReplies(32);
+                    } catch (RuntimeException e) {
+                        WmLog.error("сбой тика ядра: " + e, e);
+                    }
+                };
+                for (String id : java.util.List.of("tick.client", "tick.server")) {
+                    net.wmloader.profile.ResolvedPoint tickPoint = report.resolved().get(id);
+                    if (tickPoint != null) {
+                        bus.bindEnter(tickPoint.index(), tickAction);
+                    }
+                }
                 Hooks.installSink(bus);
                 attachNativeCore(runtime, config, home);
                 WmRuntime.install(runtime);
@@ -104,6 +118,7 @@ public final class WmPremain {
                     WmLog.info("итог: трансформировано классов " + transformer.transformed().size()
                             + " " + transformer.transformed()
                             + ", срабатываний advice " + net.wmloader.runtime.Hooks.total()
+                            + "; шина: " + bus.stats()
                             + (transformer.failedClasses().isEmpty()
                                     ? ""
                                     : ", провалов трансформации " + transformer.failedClasses()));

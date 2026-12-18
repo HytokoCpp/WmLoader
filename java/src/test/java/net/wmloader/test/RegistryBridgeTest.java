@@ -28,9 +28,10 @@ public final class RegistryBridgeTest {
 
         writeHome(home);
 
+        // классы ядра берутся из агентского jar (он на класспуте игры как -javaagent),
+        // в класспуте процесса — только тестовые классы и игра
         String classpath = String.join(":", List.of(
                 TestSupport.referenceJar().toString(),
-                TestSupport.repoRoot().resolve("out/main").toString(),
                 TestSupport.repoRoot().resolve("out/test").toString()));
         String mcClasspath = mcClasspath();
         TestSupport.check(!mcClasspath.isBlank(), "собран classpath библиотек Minecraft");
@@ -53,9 +54,20 @@ public final class RegistryBridgeTest {
         int exit = finished ? process.exitValue() : -1;
 
         System.out.println("--- вывод дочернего процесса ---");
+        boolean verbose = System.getProperty("it.verbose") != null;
         for (String line : output.split("\n")) {
-            if (line.contains(HOSTILE) || line.contains("WmLoader") || line.contains("SEVERE")) {
+            if (verbose || line.contains(HOSTILE) || line.contains("WmLoader") || line.contains("SEVERE")) {
                 System.out.println("  " + line);
+            }
+        }
+        if (verbose) {
+            System.out.println("--- команда ---\n  " + String.join(" ", command));
+        }
+        if (exit != 0 && !verbose) {
+            String[] lines = output.split("\n");
+            System.out.println("--- хвост вывода при коде " + exit + " ---");
+            for (int i = Math.max(0, lines.length - 25); i < lines.length; i++) {
+                System.out.println("  " + lines[i]);
             }
         }
 
@@ -64,9 +76,10 @@ public final class RegistryBridgeTest {
         TestSupport.check(output.contains("PROBE_BLOCK_PRESENT=true"), "блок мода попал в BuiltInRegistries.BLOCK");
         TestSupport.check(output.contains("PROBE_ITEM_PRESENT=true"), "предмет мода попал в BuiltInRegistries.ITEM");
         TestSupport.check(!output.contains("PROBE_STATE_ID=-1"), "у состояния блока есть id (досчёт BLOCK_STATE_REGISTRY)");
-        TestSupport.check(output.contains("PROBE_STRAY_ID=-1"),
-                "контроль: блок в обход моста остаётся без id — ловушка 26.3 реальна");
-        TestSupport.check(output.contains("маршрутов событий: 1"), "маршрут registry.before-freeze привязан");
+        TestSupport.check(output.contains("PROBE_RAW_ID=-1"),
+                "контроль: блок, зарегистрированный мимо моста, остаётся без id — ловушка 26.3 реальна");
+        TestSupport.check(output.matches("(?s).*маршрутов событий: [1-9]\\d*.*"),
+                "маршруты событий привязаны (registry + тик)");
         TestSupport.check(output.contains("RegistryBridge"), "мост писал в лог из игры");
 
         System.exit(TestSupport.finish("RegistryBridgeTest"));
