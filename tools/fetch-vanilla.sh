@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
-# SPDX-License-Identifier: LicenseRef-PolyForm-Strict-1.0.0
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0
 #
 # Ванильная установка Minecraft внутри проекта — чтобы не трогать пользовательский
 # ~/Library/Application Support/minecraft и не лезть в модифицированные сборки.
