@@ -89,6 +89,34 @@ else
 fi
 
 echo
+echo "== launch-скрипт: пути существуют и --dry-run проходит"
+launch_script=$(find "$home" -maxdepth 1 -name 'launch-*.sh' 2>/dev/null | head -1)
+if [ -n "$launch_script" ] && [ -x "$launch_script" ]; then
+    ok "launch-скрипт создан: $(basename "$launch_script")"
+    if grep -q '<out>/game' "$launch_script" 2>/dev/null || grep -q '/game/wmloader/wmloader.jar' "$launch_script"; then
+        bad "в launch-скрипте старый путь агента <out>/game/..." "$(grep -n 'wmloader.jar' "$launch_script" | head -3)"
+    else
+        ok "путь к агенту не из устаревшей раскладки"
+    fi
+    if out=$("$launch_script" --dry-run 2>&1); then
+        if printf '%s\n' "$out" | grep -q 'раскладка на месте'; then
+            ok "launch --dry-run: все файлы на месте"
+        else
+            bad "launch --dry-run не подтвердил раскладку" "$out"
+        fi
+        if printf '%s\n' "$out" | grep -q -- '-javaagent:'; then
+            ok "в команде есть -javaagent"
+        else
+            bad "в команде нет -javaagent" "$out"
+        fi
+    else
+        bad "launch --dry-run упал" "$out"
+    fi
+else
+    bad "launch-скрипт не создан" "$(ls "$home" 2>/dev/null | head -5)"
+fi
+
+echo
 echo "== установка с Prism: компонент и инстанс в отдельном prism-home"
 prism_home="$work/prism"
 if out=$("$wmprofile" install --minecraft-home "$sandbox" --home "$home" \

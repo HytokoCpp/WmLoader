@@ -91,6 +91,15 @@ else
     record "ctest" "SKIP" "нет сконфигурированного дерева"
 fi
 
+# Компилятор и stdlib нужны для smoke и примеров; ищем до этих шагов.
+wrkmine="${WRKMINE_BIN:-$(command -v wrkmine 2>/dev/null || true)}"
+if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/WrkMine/build/wrkmine" ]; then
+    wrkmine="$HOME/Documents/WrkMine/build/wrkmine"
+fi
+if [ -z "${WRKMINE_STDLIB:-}" ] && [ -d "$HOME/Documents/WrkMine/stdlib" ]; then
+    export WRKMINE_STDLIB="$HOME/Documents/WrkMine/stdlib"
+fi
+
 # ── 3. Java-часть ──────────────────────────────────────────────────────────
 if [ -f "$root/java/build.sh" ]; then
     asm="$root/third_party/asm"
@@ -132,13 +141,6 @@ else
 fi
 
 # ── 4. wml_smoke (демо ядра на нашем тестовом моде) ────────────────────────
-wrkmine="${WRKMINE_BIN:-$(command -v wrkmine 2>/dev/null || true)}"
-if [ -z "$wrkmine" ] && [ -x "$HOME/Documents/WrkMine/build/wrkmine" ]; then
-    wrkmine="$HOME/Documents/WrkMine/build/wrkmine"
-fi
-if [ -z "${WRKMINE_STDLIB:-}" ] && [ -d "$HOME/Documents/WrkMine/stdlib" ]; then
-    export WRKMINE_STDLIB="$HOME/Documents/WrkMine/stdlib"
-fi
 smoke=$(find "$build" -type f -name wml_smoke 2>/dev/null | head -1)
 if [ -n "$smoke" ] && [ -x "$smoke" ] && [ -n "$wrkmine" ]; then
     demo="$logs/smoke-mods"
@@ -167,6 +169,10 @@ selftest_dirs=""
 for selftest in $(find "$root/examples" -maxdepth 2 -name selftest.sh 2>/dev/null | sort); do
     name=$(basename "$(dirname "$selftest")")
     dir=$(dirname "$selftest")
+    if [ -z "$wrkmine" ] || [ ! -x "$wrkmine" ]; then
+        record "selftest $name" "SKIP" "нужен компилятор WrkMine (WRKMINE_BIN или PATH)"
+        continue
+    fi
     if [ ! -x "$selftest" ]; then
         record "selftest $name" "SKIP" "не исполняемый: ${selftest#$root/}"
         continue

@@ -424,31 +424,71 @@ bool writeProfile(const ProfilePlan& plan, const GenerateOptions& options,
         result.written.push_back(prismLibrary);
     }
 
-    // launch.sh — единственный способ проверить режим B: свой -cp без client.jar.
+    // launch.sh — проверочный запуск без лаунчера (и единственный способ проверить режим B,
+    // которому нужен свой classpath без client.jar). Пути берём из реальной раскладки:
+    // агент лежит рядом со скриптом (<out>/wmloader/wmloader.jar), библиотеки и jar игры —
+    // из установленного Minecraft. Скрипт сам проверяет наличие файлов и объясняет отказ.
     {
+        const std::string agentPath = options.outDir + "/wmloader/wmloader.jar";
+        const std::string corePath =
+            options.outDir + "/libraries/" + plan.loaderLibraryPath;
+        const std::string clientJar =
+            options.minecraftHome + "/versions/" + plan.base.jar + "/" + plan.base.jar + ".jar";
+
         std::ostringstream script;
         script << "#!/usr/bin/env bash\n"
+               << "# SPDX-FileCopyrightText: 2026 Hytoko_cpp\n"
                << "# SPDX-License-Identifier: PolyForm-Strict-1.0.0\n"
                << "# Сгенерировано wmprofile для " << plan.id << " (режим "
                << modeName(options.mode) << ").\n"
-               << "# Проверочный запуск без лаунчера: собирает classpath из профиля версии.\n"
+               << "# Запускает игру с загрузчиком без лаунчера. `--dry-run` проверяет раскладку\n"
+               << "# и печатает команду, не запуская клиент.\n"
                << "set -u\n"
-               << "HOME_DIR=\"${1:-" << options.minecraftHome << "}\"\n"
-               << "JAVA=\"" << (plan.javaPath.empty() ? "java" : plan.javaPath) << "\"\n";
-        script << "exec \"$JAVA\" \\\n"
-               << "  -Dwmloader.home=\"$HOME_DIR/wmloader\" \\\n"
-               << "  -Dwmloader.mode=" << modeName(options.mode) << " \\\n"
-               << "  -XX:+CreateCoredumpOnCrash \\\n";
-        if (options.mode == Mode::ClassLoader) {
-            script << "  -Dwmloader.targetMainClass=" << plan.base.mainClass << " \\\n"
-                   << "  -cp \"" << options.outDir << "/libraries/" << plan.loaderLibraryPath
-                   << ":$HOME_DIR/libraries/*\" \\\n"
-                   << "  net.wmloader.bootstrap.WmBootstrap \"$@\"\n";
-        } else {
-            script << "  -javaagent:\"" << options.outDir << "/game/wmloader/wmloader.jar\" \\\n"
-                   << "  -cp \"$HOME_DIR/libraries/*\" \\\n"
-                   << "  " << plan.base.mainClass << " \"$@\"\n";
+               << "HERE=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n"
+               << "DRY=0\n"
+               << "if [ \"${1:-}\" = \"--dry-run\" ]; then DRY=1; shift; fi\n"
+               << "die() { echo \"launch: $*\" >&2; exit 2; }\n"
+               << "JAVA=\"" << (plan.javaPath.empty() ? "java" : plan.javaPath) << "\"\n"
+               << "if [ ! -x \"$JAVA\" ]; then JAVA=$(command -v java || true); fi\n"
+               << "if [ -z \"$JAVA\" ]; then die \"нет Java 25 — задайте JAVA_HOME или --java\"; fi\n"
+               << "AGENT=\"" << agentPath << "\"\n"
+               << "CORE=\"" << corePath << "\"\n"
+               << "CLIENT_JAR=\"" << clientJar << "\"\n"
+               << "CP=\"\"\n"
+               << "add_cp() { if [ ! -f \"$1\" ]; then die \"нет библиотеки: $1\"; fi; "
+                  "CP=\"$CP:$1\"; }\n";
+        if (options.mode == Mode::ClassLoader) script << "add_cp \"$CORE\"\n";
+        for (const LibraryEntry& library : plan.base.libraries) {
+            if (!library.onClasspath) continue;
+            if (library.path.find("natives") != std::string::npos) continue;   // только classpath
+            script << "add_cp \"" << options.minecraftHome << "/libraries/" << library.path
+                   << "\"\n";
         }
+        if (options.mode == Mode::Agent) script << "add_cp \"$CLIENT_JAR\"\n";
+        script << "CP=\"${CP#:}\"\n"
+               << "if [ ! -f \"$AGENT\" ]; then die \"нет jar агента: $AGENT "
+                  "(соберите java/build.sh или запустите wmprofile install)\"; fi\n"
+               << "if [ ! -f \"$CLIENT_JAR\" ]; then die \"нет client.jar: $CLIENT_JAR "
+                  "(сначала запустите версию из лаунчера, чтобы клиент скачался)\"; fi\n";
+
+        if (options.mode == Mode::Agent) {
+            script << "ARGS=(\"-javaagent:$AGENT\" \"-Dwmloader.home=$HERE\""
+                      " \"-Dwmloader.mode=agent\" \"-XX:+CreateCoredumpOnCrash\")\n";
+        } else {
+            script << "ARGS=(\"-Dwmloader.home=$HERE\" \"-Dwmloader.mode=classloader\""
+                      " \"-Dwmloader.targetMainClass=" << plan.base.mainClass << "\""
+                      " \"-XX:+CreateCoredumpOnCrash\")\n";
+        }
+        script << "if [ \"$DRY\" -eq 1 ]; then\n"
+               << "    echo \"launch: раскладка на месте, classpath собран ("
+               << (plan.base.libraries.size()) << " библиотек + client.jar)\"\n"
+               << "    echo \"  java ${ARGS[*]} --enable-native-access=ALL-UNNAMED "
+                  "-cp <classpath> " << plan.base.mainClass << "\"\n"
+               << "    exit 0\n"
+               << "fi\n"
+               << "exec \"$JAVA\" \"${ARGS[@]}\" --enable-native-access=ALL-UNNAMED"
+                  " -cp \"$CP\" " << plan.base.mainClass << " \"$@\"\n";
+
         result.launchScriptPath = options.outDir + "/launch-" + plan.id + ".sh";
         if (!writeFile(result.launchScriptPath, script.str(), error)) return false;
         std::system(("chmod +x \"" + result.launchScriptPath + "\"").c_str());
