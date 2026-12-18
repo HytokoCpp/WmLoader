@@ -1,0 +1,12 @@
+pkg com.wml.evt
+
+use org.wmloader.api 1.0 -> GameEvent
+
+/// Обработчик события от нативного ядра: `e` приходит указателем на экземпляр,
+/// который ядро создало по раскладке типа из .wmMeta.
+event Watch on GameEvent @prio(10) @cancel {
+    fun handle(e: GameEvent) -> void !io {
+        e.value = e.value + 1
+        e.cancelled = 1
+    }
+}

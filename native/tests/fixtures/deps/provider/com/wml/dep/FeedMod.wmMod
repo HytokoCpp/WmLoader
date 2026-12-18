@@ -1,0 +1,12 @@
+pkg com.wml.dep
+
+mod FeedMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    on load start
+    on unload stop
+
+    fun start() -> void {
+    }
+
+    fun stop() -> void {
+    }
+}

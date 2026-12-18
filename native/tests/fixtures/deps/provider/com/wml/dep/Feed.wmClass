@@ -1,0 +1,12 @@
+pkg com.wml.dep
+
+/// Провайдер зависимости: тип и pub-метод, против которых собирается потребитель.
+class Feed {
+    pub fun rate(x: f64) -> f64 {
+        return x * 2.0
+    }
+
+    pub fun tag() -> i32 {
+        return 77
+    }
+}

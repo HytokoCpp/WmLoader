@@ -1,0 +1,19 @@
+pkg com.wml.evt
+
+use org.wmloader.api 1.0 -> GameEvent
+
+/// Мод-обработчик. Регистрацию делает ядро: оно берёт обработчик из .wmMeta
+/// (код события и @prio), создаёт экземпляр GameEvent через wm_new и ведёт
+/// цепочку по приоритетам. Мост Wm (см. api/org.wmloader.api) для этого не нужен.
+mod EvtMod 1.0.0 @game(wmloader, 26.3) @side(both) {
+    requires org.wmloader.api 1.0
+
+    on load ready
+    on unload bye
+
+    fun ready() -> void {
+    }
+
+    fun bye() -> void {
+    }
+}

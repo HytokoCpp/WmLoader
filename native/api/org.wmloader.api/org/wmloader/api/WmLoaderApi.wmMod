@@ -1,0 +1,12 @@
+pkg org.wmloader.api
+
+mod WmLoaderApi 1.0.0 @game(wmloader, 26.3) @side(both) {
+    on load up
+    on unload down
+
+    fun up() -> void {
+    }
+
+    fun down() -> void {
+    }
+}
