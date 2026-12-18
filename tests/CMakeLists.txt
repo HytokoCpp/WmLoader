@@ -1,3 +1,9 @@
+# Официальная ванильная установка внутри проекта (tools/fetch-vanilla.sh).
+# Модифицированные сборки не используются; путь можно переопределить -DWMLOADER_MC_HOME=….
+if(NOT DEFINED WMLOADER_MC_HOME)
+  set(WMLOADER_MC_HOME "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/26.3")
+endif()
+
 # SPDX-FileCopyrightText: 2026 Hytoko_cpp
 # SPDX-License-Identifier: PolyForm-Strict-1.0.0
 
@@ -94,7 +100,7 @@ endif()
 add_test(NAME integration.profile
          COMMAND ${WMLOADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/integration/profile_check.sh
                  --wmprofile $<TARGET_FILE:wmprofile>
-                 --minecraft-home "$ENV{HOME}/Library/Application Support/minecraft"
+                 --minecraft-home "${WMLOADER_MC_HOME}"
                  --loader-jar "${WMLOADER_JAVA_JAR}"
                  --agent-jar "${CMAKE_BINARY_DIR}/java/wmloader-agent.jar"
                  --work "${CMAKE_CURRENT_BINARY_DIR}/profile-work")
@@ -105,7 +111,7 @@ set_tests_properties(integration.profile PROPERTIES
 add_test(NAME integration.install
          COMMAND ${WMLOADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/integration/install_check.sh
                  --wmprofile $<TARGET_FILE:wmprofile>
-                 --minecraft-home "$ENV{HOME}/Library/Application Support/minecraft"
+                 --minecraft-home "${WMLOADER_MC_HOME}"
                  --loader-jar "${WMLOADER_JAVA_JAR}"
                  --agent-jar "${CMAKE_BINARY_DIR}/java/wmloader-agent.jar"
                  --work "${CMAKE_CURRENT_BINARY_DIR}/install-work")
