@@ -19,6 +19,12 @@ ASM 9.11.1 (asm, asm-tree, asm-commons, asm-util, asm-analysis) — third_party/
     wmloader-agent.jar.
     Полный текст лицензии — на сайте проекта ASM (asm.ow2.io) и в POM-файлах Maven.
 
+Gradle Wrapper 9.9.4 — java/gradle/wrapper/gradle-wrapper.jar, java/gradlew, java/gradlew.bat
+    Copyright (c) 2007-2026 Gradle, Inc. License: Apache-2.0.
+    Файлы сгенерированы командой `gradle wrapper` (distribution-type bin) и не изменялись;
+    sha256 архива: 621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8.
+    Назначение: сборка Java-части без локальной установки Gradle (CI и чистый клон).
+
 Компоненты вне этого репозитория
 --------------------------------
 WrkMine (язык и компилятор) — проект автора WmLoader, отдельный от кода загрузчика.

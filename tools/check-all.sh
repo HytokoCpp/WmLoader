@@ -126,7 +126,14 @@ else
 fi
 
 # ── 3. Java-часть ──────────────────────────────────────────────────────────
-if [ -f "$root/java/build.sh" ]; then
+if [ -x "$root/java/gradlew" ] && { [ -f "$root/java/build.gradle" ] || [ -f "$root/java/build.gradle.kts" ]; }; then
+    # Gradle-проект: одна команда собирает и гоняет юнит-тесты; игровые — отдельным таском.
+    if ( cd "$root/java" && ./gradlew --no-daemon --quiet assemble test ) >"$logs/java-gradle.log" 2>&1; then
+        record "java gradle" "ok" "gradlew assemble test (без игровых наборов)"
+    else
+        record "java gradle" "FAIL" "см. ${logs#$root/}/java-gradle.log"
+    fi
+elif [ -f "$root/java/build.sh" ]; then
     asm="$root/third_party/asm"
     if ASM_DIR="$asm" bash "$root/java/build.sh" >"$logs/java-build.log" 2>&1; then
         record "java build" "ok" "$(grep -c '' "$logs/java-build.log") строк лога"
@@ -162,7 +169,7 @@ if [ -f "$root/java/build.sh" ]; then
         fi
     fi
 else
-    record "java build" "SKIP" "нет java/build.sh"
+    record "java build" "SKIP" "нет ни gradlew с build.gradle, ни java/build.sh"
 fi
 
 # ── 4. wml_smoke (демо ядра на нашем тестовом моде) ────────────────────────

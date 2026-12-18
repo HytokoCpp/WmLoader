@@ -59,6 +59,33 @@ jobs:
           test -f java/wmloader-agent.jar
           unzip -p java/wmloader.jar META-INF/MANIFEST.MF | grep -q 'Premain-Class: net.wmloader.bootstrap.WmPremain'
 
+  gradle:
+    name: java via gradle wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: wrapper jar
+        run: |
+          test -f java/gradle/wrapper/gradle-wrapper.jar
+          test -x java/gradlew
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: build and unit tests (без jar игры)
+        working-directory: java
+        run: |
+          if [ ! -f build.gradle ] && [ ! -f build.gradle.kts ]; then
+            echo "SKIP: java/ ещё не Gradle-проект (нет build.gradle) — джоба станет обязательной, когда появится"
+            exit 0
+          fi
+          ./gradlew --no-daemon assemble test -x :gameTest
+      - name: игровые тесты только локально
+        run: echo "игровые тесты требуют client.jar и в CI не запускаются (см. java/README.md)"
+
   cmake:
     name: cmake and meta checks
     runs-on: ubuntu-latest
